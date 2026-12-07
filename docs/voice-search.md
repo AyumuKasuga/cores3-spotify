@@ -16,7 +16,7 @@ The CoreS3 has dual microphones and can capture the audio locally. Espressif Mul
 
 ## Firmware flow
 
-1. Tap the mic once to start recording. Show **Tap to send** with a countdown. Keep recording after the user lifts their finger. A second tap stops and sends the clip immediately. If there is no second tap, stop and send automatically at 10 seconds. Route the second tap and the timer through one stop-and-send action so the clip uploads once. Keep 16 kHz, 16-bit mono PCM in PSRAM. Ten seconds uses 320,000 bytes plus the WAV header.
+1. Tap the mic once to start recording. Replace the mic with an up arrow and show **Tap to send** with a countdown. Keep recording after the user lifts their finger. A second tap stops and sends the clip immediately. If there is no second tap, stop and send automatically at 10 seconds. Route the second tap and the timer through one stop-and-send action so the clip uploads once. Keep 16 kHz, 16-bit mono PCM in PSRAM. Ten seconds uses 320,000 bytes plus the WAV header.
 2. Upload only the captured clip directly to the transcription service over TLS. Provision a separate provider key via USB and keep it in device preferences. Keep the key and audio out of logs and Git. Free the recording buffer after the request. Groq offers an account-level Zero Data Retention setting for transcription. [Groq data controls](https://console.groq.com/docs/your-data)
 3. Keep recording and upload off the display and playback workers. Return the transcript as an editable query. Offer retry and typed search when there is no speech, an uncertain result, a network error, or a quota limit. Ask Spotify only after a submitted query, and start playback only when the user chooses a result.
 

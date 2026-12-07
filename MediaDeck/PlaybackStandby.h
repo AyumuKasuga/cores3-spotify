@@ -4,21 +4,36 @@
 
 class PlaybackStandby {
  public:
-  void reset() { waiting = false; }
+  static constexpr uint32_t IdleTimeout = 60 * 60 * 1000;
 
-  bool shouldSleep(uint32_t now, bool confirmedEmpty) {
-    if (!confirmedEmpty) {
-      reset();
-      return false;
-    }
-    if (!waiting) {
-      emptySince = now;
-      waiting = true;
-    }
-    return now - emptySince >= 30000;
+  void reset() {
+    empty.waiting = idle.waiting = idleAsleep = false;
+  }
+
+  bool shouldSleep(uint32_t now, bool confirmedEmpty, bool confirmedIdle) {
+    if (idleAsleep) return true;
+    idleAsleep = idle.elapsed(now, confirmedIdle, IdleTimeout);
+    return empty.elapsed(now, confirmedEmpty, 30000) || idleAsleep;
   }
 
  private:
-  uint32_t emptySince = 0;
-  bool waiting = false;
+  struct Timer {
+    uint32_t since = 0;
+    bool waiting = false;
+
+    bool elapsed(uint32_t now, bool condition, uint32_t timeout) {
+      if (!condition) {
+        waiting = false;
+        return false;
+      }
+      if (!waiting) {
+        since = now;
+        waiting = true;
+      }
+      return now - since >= timeout;
+    }
+  };
+
+  Timer empty, idle;
+  bool idleAsleep = false;
 };

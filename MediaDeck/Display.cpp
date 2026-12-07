@@ -722,7 +722,9 @@ void searchView() {
   const bool recording = voice == VoiceStatus::Recording;
   canvas.fillSmoothRoundRect(265, 5, 48, 44, 9, recording ? Gold : Button);
   if (recording) {
-    canvas.fillSmoothRoundRect(282, 20, 14, 14, 3, Base);
+    stroke(289, 36, 289, 19, Base, 1.8f);
+    stroke(289, 18, 281, 26, Base, 1.8f);
+    stroke(289, 18, 297, 26, Base, 1.8f);
   } else {
     microphone(289, 27, voice == VoiceStatus::Sending ? Dim : Ice);
   }
@@ -912,6 +914,10 @@ bool spotifyToast() {
   return true;
 }
 
+bool playing(const Player& player) {
+  return player.state == "playing" || player.state == "live" || player.state == "buffering";
+}
+
 void render() {
   hits.clear();
   devices.clear();
@@ -942,10 +948,19 @@ void render() {
   spotifyWatchOutputs(online && !local);
   spotifyWatchLocal(!showingSpotify && localSpotify);
   const bool usingSearch = searchShowing() && (voiceBusy() || searchEditing || searchBusy);
-  const bool sleep = standby.shouldSleep(millis(), online && !local && !usingSearch &&
-                                         lastOutputs == SpotifyOutputs::Empty);
+  const uint32_t now = millis();
+  const bool spotifyFresh = spotify && spotify->status == SpotifyStatus::Ready &&
+                            spotify->sampled && now - spotify->sampled < 14000;
+  const bool localPlaying = std::any_of(devices.begin(), devices.end(),
+                                        [](const Player* p) { return playing(*p); });
+  const bool spotifyPlaying = spotifyFresh && playing(spotify->player);
+  const bool canStandby = online && !usingSearch && !pending && !spotifyPending;
+  const bool noOutputs = canStandby && !local && lastOutputs == SpotifyOutputs::Empty;
+  const bool idle = canStandby && !noOutputs && (local || spotifyFresh) && !localPlaying && !spotifyPlaying;
+  const bool sleep = standby.shouldSleep(now, noOutputs, idle);
   if (sleep != displayAsleep) {
     displayAsleep = sleep;
+    spotifyDisplaySleep(sleep);
     if (sleep) {
       M5.Display.sleep();
     } else {

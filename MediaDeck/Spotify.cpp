@@ -42,6 +42,7 @@ QueueHandle_t requests, responses;
 std::atomic<SpotifyResult> completion{SpotifyResult::None};
 std::atomic<bool> watchingLocal{false};
 std::atomic<bool> watchingOutputs{false};
+std::atomic<bool> sleepingDisplay{false};
 std::atomic<SpotifyOutputs> outputs{SpotifyOutputs::Unknown};
 
 bool successful(int status) { return status >= 200 && status < 300; }
@@ -330,6 +331,7 @@ void Spotify::nowPlaying() {
   const String id = device["id"] | "";
   if (id.isEmpty() || !(device["is_active"] | false)) {
     view.player = {};
+    view.sampled = millis();
     view.spotifyLink = view.trackUri = "";
     view.savedKnown = false;
     positionAt = 0;
@@ -617,6 +619,7 @@ void Spotify::loop() {
   account = loadAccount();
   bool wasWatching = false;
   bool wasWatchingOutputs = false;
+  bool wasSleeping = false;
   for (;;) {
     Request* raw;
     if (xQueueReceive(requests, &raw, pdMS_TO_TICKS(160)) == pdPASS) {
@@ -632,7 +635,10 @@ void Spotify::loop() {
       nextDevices = 0;
     }
     wasWatchingOutputs = checkOutputs;
-    if ((active || watch) && view.page != SpotifyPage::Search &&
+    const bool sleeping = sleepingDisplay.load();
+    if (wasSleeping && !sleeping) nextPoll = 0;
+    wasSleeping = sleeping;
+    if (!sleeping && (active || watch) && view.page != SpotifyPage::Search &&
         (!nextPoll || int32_t(millis() - nextPoll) >= 0)) {
       if (view.page == SpotifyPage::NowPlaying) nowPlaying();
       else if (view.page == SpotifyPage::Devices) discoverDevices();
@@ -643,7 +649,7 @@ void Spotify::loop() {
                              view.page == SpotifyPage::NowPlaying ? 3000 :
                              view.page == SpotifyPage::Devices ? 8000 : 30000);
     }
-    if (checkOutputs && view.page != SpotifyPage::Devices &&
+    if (checkOutputs && (sleeping || view.page != SpotifyPage::Devices) &&
         (!nextDevices || int32_t(millis() - nextDevices) >= 0)) {
       const auto status = view.status;
       const auto retryAt = view.retryAt;
@@ -685,6 +691,7 @@ bool spotifyOpen(SpotifyPage page, int offset) { return enqueue({RequestKind::Op
 void spotifyClose() { enqueue({RequestKind::Close}); }
 void spotifyWatchLocal(bool watch) { watchingLocal.store(watch); }
 void spotifyWatchOutputs(bool watch) { watchingOutputs.store(watch); }
+void spotifyDisplaySleep(bool sleep) { sleepingDisplay.store(sleep); }
 SpotifyOutputs spotifyOutputs() { return outputs.load(); }
 bool spotifyPlayItem(const String& uri) {
   return enqueue({RequestKind::PlayItem, SpotifyPage::NowPlaying, 0, Play, uri});

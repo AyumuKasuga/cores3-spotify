@@ -8,6 +8,8 @@ Tap the gear on the main screen to adjust display brightness. Drag the slider fo
 
 With Spotify linked, the screen goes into standby after 30 seconds with no local renderer or available Spotify Connect output. The CoreS3 keeps discovery running and wakes when an output appears. Tap the screen to wake it manually.
 
+When a receiver is paused or idle, the screen sleeps after 60 minutes without playback or touch. Tap the screen to wake it at the saved brightness.
+
 ## Receiver support
 
 The CoreS3 discovers Google Cast and UPnP/DLNA media renderers on the local network and sends supported commands directly over Wi-Fi. It also downloads and renders artwork on the device. Once flashed and provisioned, the display can run with the programming computer disconnected.
@@ -61,7 +63,7 @@ For voice search, create a key from the [Groq API keys page](https://console.gro
 python3 scripts/provision-voice.py /dev/cu.usbmodem101
 ```
 
-Tap the microphone to start recording. Tap it again to send, or wait for the **10-second** countdown to finish. The CoreS3 sends the clip directly to Groq and searches Spotify with the transcript. Tap the query field to correct the text and search again. Use `--forget` with the setup command to remove the Groq key.
+Tap the microphone to start recording. Tap the up arrow to send, or wait for the **10-second** countdown to finish. The CoreS3 sends the clip directly to Groq and searches Spotify with the transcript. Tap the query field to correct the text and search again. Use `--forget` with the setup command to remove the Groq key.
 
 ## Maintainer notes
 

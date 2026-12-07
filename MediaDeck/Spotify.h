@@ -45,6 +45,7 @@ bool spotifyOpen(SpotifyPage page, int offset = 0);
 void spotifyClose();
 void spotifyWatchLocal(bool watch);
 void spotifyWatchOutputs(bool watch);
+void spotifyDisplaySleep(bool sleep);
 SpotifyOutputs spotifyOutputs();
 bool spotifyPlayItem(const String& uri);
 bool spotifySearch(const String& query);
