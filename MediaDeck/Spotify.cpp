@@ -15,7 +15,7 @@ constexpr int ItemsPerPage = 4;
 constexpr int SearchLimit = 96;
 constexpr char Api[] = "https://api.spotify.com/v1";
 constexpr char TokenUrl[] = "https://accounts.spotify.com/api/token";
-enum class RequestKind { Open, Close, PlayItem, SelectDevice, Control, ToggleTrack, Search, MoreSearch };
+enum class RequestKind { Open, Close, PlayItem, SelectDevice, Control, ToggleTrack, Search, MoreSearch, ForgetOutput };
 enum class ApiGroup { PlaybackState, PlaybackControl, Devices, Playlists, Library, Search, Count };
 
 struct Backoff {
@@ -73,6 +73,35 @@ bool writeAccount(const Account& account) {
   String payload;
   serializeJson(data, payload);
   return store.putString("login", payload) == payload.length();
+}
+
+// The output picked on the Devices page, kept as an ID and the name to show in Settings.
+void saveOutput(const String& id, const String& name) {
+  Preferences store;
+  if (!store.begin("mediadeck-spot", false)) return;
+  if (id.isEmpty()) {
+    if (store.isKey("output")) store.remove("output");
+    return;
+  }
+  JsonDocument data;
+  data["id"] = id;
+  data["name"] = name;
+  String payload;
+  serializeJson(data, payload);
+  store.putString("output", payload);
+}
+
+SpotifyAccount readAccount(String* outputId = nullptr) {
+  Preferences store;
+  SpotifyAccount account;
+  if (!store.begin("mediadeck-spot", true)) return account;
+  JsonDocument login, output;
+  account.linked = !deserializeJson(login, store.getString("login")) && validClientId(login["id"] | "");
+  if (!deserializeJson(output, store.getString("output"))) {
+    account.output = output["name"] | "";
+    if (outputId) *outputId = output["id"] | "";
+  }
+  return account;
 }
 
 bool enqueue(Request request) {
@@ -310,6 +339,7 @@ bool Spotify::selectDevice(const String& id) {
     if (!successful(api("PUT", "/me/player", payload, response))) return false;
     for (auto& device : view.devices) device.active = device.id == id;
   }
+  if (view.selectedDevice != id) saveOutput(id, target->name);
   view.selectedDevice = id;
   return true;
 }
@@ -406,12 +436,13 @@ void Spotify::search(bool more) {
 bool Spotify::playItem(const String& uri) {
   const bool context = spotifyUri(uri, "playlist") || spotifyUri(uri, "album") || spotifyUri(uri, "artist");
   if (!(context || spotifyUri(uri, "track")) || !discoverDevices()) return false;
-  auto target = std::find_if(view.devices.begin(), view.devices.end(), [&](const auto& device) {
-    return view.selectedDevice.isEmpty() ? device.active : device.id == view.selectedDevice;
-  });
-  if (target == view.devices.end() && view.selectedDevice.isEmpty() && view.devices.size() == 1) {
-    target = view.devices.begin();
+  // Prefer the remembered output, then whatever is active, then the only device available.
+  auto target = std::find_if(view.devices.begin(), view.devices.end(),
+                             [&](const auto& device) { return device.id == view.selectedDevice; });
+  if (view.selectedDevice.isEmpty() || target == view.devices.end()) {
+    target = std::find_if(view.devices.begin(), view.devices.end(), [](const auto& device) { return device.active; });
   }
+  if (target == view.devices.end() && view.devices.size() == 1) target = view.devices.begin();
   if (target == view.devices.end()) {
     view.status = SpotifyStatus::ChooseDevice;
     return false;
@@ -499,6 +530,12 @@ bool Spotify::control(const String& playerId, Control action, int value) {
 }
 
 void Spotify::handle(const Request& request) {
+  if (request.kind == RequestKind::ForgetOutput) {
+    view.selectedDevice = "";
+    saveOutput("", "");
+    publish(view);
+    return;
+  }
   if (request.kind == RequestKind::Close) {
     active = false;
     view.page = SpotifyPage::NowPlaying;
@@ -559,6 +596,7 @@ void Spotify::handle(const Request& request) {
 
 void Spotify::loop() {
   account = loadAccount();
+  readAccount(&view.selectedDevice);
   bool wasWatching = false;
   bool wasWatchingOutputs = false;
   bool wasSleeping = false;
@@ -684,6 +722,8 @@ bool saveSpotifyLogin(const String& payload) {
   if (deserializeJson(data, payload)) return false;
   return writeAccount({data["id"] | "", data["refresh"] | ""});
 }
+SpotifyAccount spotifyAccount() { return readAccount(); }
+bool spotifyForgetOutput() { return enqueue({RequestKind::ForgetOutput, SpotifyPage::NowPlaying, 0, Play, ""}); }
 bool forgetSpotifyLogin() {
   Preferences store;
   return store.begin("mediadeck-spot", false) && store.clear();

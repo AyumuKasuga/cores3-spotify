@@ -17,7 +17,8 @@ SpotifyPage spotifyTab = SpotifyPage::NowPlaying;
 String openSpotifyLink;
 uint32_t volumeOpenUntil = 0;
 String searchText, searchDraft;
-bool searchEditing = false, searchNumbers = false, searchBusy = false, searchVoice = false;
+bool searchEditing = false, searchBusy = false, searchVoice = false;
+Keyboard searchKeys;
 bool searchFromHome = false;
 int searchScroll = 0;
 
@@ -156,6 +157,7 @@ void render() {
   const bool noOutputs = online && !busy && !local && lastOutputs == SpotifyOutputs::Empty;
   // Idle standby needs no network or output: an hour without playback or touch is enough.
   const bool idle = !busy && !noOutputs && !localPlaying && !spotifyPlaying;
+  standby.setIdleTimeout(idleTimeout);
   const bool sleep = standby.shouldSleep(now, noOutputs, idle);
   if (sleep != displayAsleep) {
     displayAsleep = sleep;
@@ -242,8 +244,7 @@ void tap(int x, int y) {
       const int index = hit.value;
       if (action == Local::VolumeToggle) {
         volumeOpenUntil = int32_t(volumeOpenUntil - millis()) > 0 ? 0 : millis() + VolumeOpenMs;
-      } else if (action == Local::OpenSettings || action == Local::CloseSettings ||
-                 action == Local::BrightnessPreset || action == Local::BrightnessSlider) {
+      } else if (settingsLocal(action)) {
         settingsAction(action, index, x);
       } else if ((action == Local::SearchOpen && !spotifyPending) || action == Local::SearchEdit ||
                  action == Local::SearchMic || action == Local::SearchKey ||

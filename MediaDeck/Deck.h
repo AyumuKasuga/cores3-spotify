@@ -4,6 +4,8 @@
 #include <memory>
 #include <vector>
 
+#include "WifiList.h"
+
 struct Artwork {
   uint8_t* bytes = nullptr;
   size_t size = 0;
@@ -52,3 +54,17 @@ bool queueControl(const String& player, Control control, int value = 0);
 CommandResult commandResult();
 void networkDisplaySleep(bool sleep);
 int wifiRssi();
+
+enum class WifiJoin { Idle, Joining, Joined, WrongPassword, NotFound, Failed };
+struct WifiState {
+  String ssid, ip;              // The connected network, if any.
+  std::vector<String> saved;    // Saved networks, most recent first.
+  std::vector<WifiSighting> scan;  // Last scan, strongest first, one entry per SSID.
+  bool scanning = false;
+  WifiJoin join = WifiJoin::Idle;
+  String joining;
+};
+WifiState wifiState();
+bool wifiScan();
+bool wifiJoin(const String& ssid, const String& password);
+bool wifiForget(const String& ssid);

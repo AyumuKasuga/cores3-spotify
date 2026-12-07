@@ -66,3 +66,11 @@ SpotifyResult spotifyResult();
 SpotifyProblem spotifyProblem();
 bool saveSpotifyLogin(const String& payload);
 bool forgetSpotifyLogin();
+// Whether an account is linked, and the output chosen on the Devices page, which Media Deck
+// remembers across restarts and uses when nothing else is playing.
+struct SpotifyAccount {
+  bool linked = false;
+  String output;
+};
+SpotifyAccount spotifyAccount();
+bool spotifyForgetOutput();

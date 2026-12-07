@@ -85,14 +85,7 @@ void spotifyLogo(int x, int y) {
 }
 
 // Phone-style signal bars. No filled bar means the display is offline.
-void wifiBars(int x, int bottom) {
-  const int rssi = wifiRssi();
-  const int level = !rssi ? 0 : rssi >= -55 ? 4 : rssi >= -65 ? 3 : rssi >= -75 ? 2 : 1;
-  for (int bar = 0; bar < 4; ++bar) {
-    const int height = 5 + bar * 3;
-    canvas.fillSmoothRoundRect(x + bar * 4, bottom - height, 3, height, 1, bar < level ? White : 0x465068);
-  }
-}
+void wifiBars(int x, int bottom) { signalBars(x, bottom, wifiRssi()); }
 
 // Icon-only volume button. The level appears in the popover it opens.
 void volumeButton(const Player& p, int x, bool open) {
@@ -262,9 +255,12 @@ void empty() {
   const char* detail = "Turn on a Cast or DLNA device.";
   switch (connectionStatus()) {
     case Connection::Setup:
-      title = "Set up Media Deck"; detail = "Provision Wi-Fi over USB."; break;
+      // The whole screen opens Wi-Fi setup.
+      title = "Set up Wi-Fi"; detail = "Tap to choose a network.";
+      localHit(0, 45, W, 135, Local::SettingsPage, int(SettingsScreen::WifiScan));
+      break;
     case Connection::Wifi:
-      title = "Joining Wi-Fi"; detail = "Waiting for the local network."; break;
+      title = "Joining Wi-Fi"; detail = "Trying saved networks."; break;
     case Connection::Error:
       title = "Network unavailable"; detail = "Restart the display."; break;
     case Connection::Synced: break;

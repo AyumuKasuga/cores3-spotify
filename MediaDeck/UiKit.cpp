@@ -221,6 +221,14 @@ void microphone(int x, int y, uint32_t color) {
   stroke(x, y + 8, x, y + 12, color);
 }
 
+void signalBars(int x, int bottom, int rssi, uint32_t color) {
+  const int level = !rssi ? 0 : rssi >= -55 ? 4 : rssi >= -65 ? 3 : rssi >= -75 ? 2 : 1;
+  for (int bar = 0; bar < 4; ++bar) {
+    const int height = 5 + bar * 3;
+    canvas.fillSmoothRoundRect(x + bar * 4, bottom - height, 3, height, 1, bar < level ? color : 0x465068);
+  }
+}
+
 void backButton() {
   canvas.fillSmoothRoundRect(12, 8, 41, 32, 10, Button);
   stroke(35, 18, 30, 24, Ice, 1.1f);

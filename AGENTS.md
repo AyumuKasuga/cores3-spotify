@@ -6,7 +6,7 @@ Media Deck is the standalone firmware for the M5Stack CoreS3. It runs discovery,
 
 - `MediaDeck/Display.cpp` owns rendering order, touch routing, screen standby, and USB state reports.
   Each screen draws in its own file: `PlayerView.cpp` (main screen and top bar), `SpotifyView.cpp`, `SearchView.cpp`, and `SettingsView.cpp`.
-  `Ui.h` declares the shared display state, and `UiKit.cpp` holds the canvas, fonts, and drawing primitives.
+  `Ui.h` declares the shared display state, and `UiKit.cpp` holds the canvas, fonts, and drawing primitives. `Keyboard.cpp` is the on-screen keyboard shared by Search and Wi-Fi passwords.
 - `MediaDeck/Network.cpp` discovers and polls LAN receivers. `CastLan.cpp` and `Upnp.cpp` handle their protocols.
 - `Markup.cpp` (XML, URL, and UPnP text) and `SpotifyParse.cpp` (Spotify responses and failure reasons) hold pure parsing code. Keep them free of networking, FreeRTOS, and `millis()` so `scripts/test` can compile them on a computer against the `String` stand-in in `tests/host/`.
 - `MediaDeck/Spotify.cpp` handles Spotify authorization, playback state, Connect outputs, and library commands. `Lan.cpp` owns the HTTP transport, including the Spotify task's single keep-alive TLS connection, and `LocalArt.cpp` owns the shared artwork cache.
@@ -23,7 +23,9 @@ Media Deck is the standalone firmware for the M5Stack CoreS3. It runs discovery,
 - Linking doesn't request `user-read-private`, so `/search` rejects `market=from_token` with 403 "Insufficient client scope". Use that parameter only where it is verified, currently `/me/player`. The Library group is rate-limited on its own, so check the saved state on track changes and at most every 2 minutes.
 - TLS sessions use about 40 KB of internal RAM each. Keep at most 2 Cast connections, and release the Spotify connection when idle or while the screen sleeps. `STATE` reports internal heap figures for checking this on the device.
 - No-output standby requires successful confirmation of no Spotify outputs and no local receiver. Discovery stays active while the screen sleeps. Wake restores the saved brightness.
-- After 60 minutes without playback or touch, idle standby stays asleep until a touch, with or without Wi-Fi or an output. Keep this timer separate from the automatic wake used when an output returns. While asleep, the network task skips artwork and polls UPnP every 5 seconds.
+- Wi-Fi keeps up to 5 networks, most recent first, in the `mediadeck` preferences under `networks` (`WifiList.cpp`). Older builds' single `config` entry is read and replaced on the next save. Only the network task calls the Wi-Fi driver; the display sends scan, join, and forget requests and reads `wifiState()`. A network picked on the display is saved only after it connects, and a failed join returns to the saved networks at once.
+- The Spotify output selected on the Devices page is stored as `output` in the `mediadeck-spot` preferences and preferred for playback when Spotify lists it.
+- After 60 minutes (or the Screen standby setting) without playback or touch, idle standby stays asleep until a touch, with or without Wi-Fi or an output. Keep this timer separate from the automatic wake used when an output returns. While asleep, the network task skips artwork and polls UPnP every 5 seconds.
 - The normal build supports USB `HELLO`, `STATUS`, and `STATE`. Use the `media-diagnostics` target for `FRAME`, `TAP`, `SWIPE`, vertical search `DRAG`, `HOLD dx` (freeze a horizontal drag for `FRAME`), and `DEMO n` (add up to 3 placeholder receivers). Leave the normal build installed after device testing.
 - Wi-Fi credentials live in the ignored `.env`. Spotify refresh tokens live in the CoreS3 preferences. Keep credentials, generated builds, diagnostics, and logs out of Git.
 

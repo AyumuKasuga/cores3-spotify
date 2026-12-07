@@ -17,3 +17,4 @@ struct VoiceLevels { int loudWindows = 0, peakRms = 0; };
 VoiceLevels voiceLevels();
 #endif
 bool saveVoiceKey(const String& key);
+bool voiceKeySaved();

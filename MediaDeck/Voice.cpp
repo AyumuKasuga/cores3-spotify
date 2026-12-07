@@ -195,6 +195,8 @@ String voiceTakeText() {
 VoiceLevels voiceLevels() { return {lastLoudWindows.load(), lastPeakRms.load()}; }
 #endif
 
+bool voiceKeySaved() { return !loadKey().isEmpty(); }
+
 bool saveVoiceKey(const String& key) {
   const bool forget = key == "FORGET";
   if (!forget && (key.length() < 20 || key.length() > 200 ||

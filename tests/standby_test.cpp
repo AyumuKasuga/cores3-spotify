@@ -12,7 +12,7 @@ TEST(standby_sleeps_after_30_seconds_without_outputs) {
 
 TEST(idle_standby_stays_asleep_until_reset) {
   PlaybackStandby standby;
-  const uint32_t hour = PlaybackStandby::IdleTimeout;
+  const uint32_t hour = PlaybackStandby::DefaultIdleTimeout;
   CHECK(!standby.shouldSleep(0, false, true));
   CHECK(!standby.shouldSleep(hour - 1, false, true));
   CHECK(standby.shouldSleep(hour, false, true));
@@ -24,7 +24,7 @@ TEST(idle_standby_stays_asleep_until_reset) {
 
 TEST(idle_timer_restarts_when_activity_returns) {
   PlaybackStandby standby;
-  const uint32_t hour = PlaybackStandby::IdleTimeout;
+  const uint32_t hour = PlaybackStandby::DefaultIdleTimeout;
   CHECK(!standby.shouldSleep(0, false, true));
   CHECK(!standby.shouldSleep(hour / 2, false, false));
   CHECK(!standby.shouldSleep(hour / 2 + 1, false, true));
@@ -37,4 +37,18 @@ TEST(standby_timers_survive_millis_wraparound) {
   const uint32_t start = 0xFFFFF000;
   CHECK(!standby.shouldSleep(start, true, false));
   CHECK(standby.shouldSleep(start + 30000, true, false));
+}
+
+TEST(idle_standby_can_be_turned_off_or_shortened) {
+  PlaybackStandby never;
+  never.setIdleTimeout(0);
+  CHECK(!never.shouldSleep(0, false, true));
+  CHECK(!never.shouldSleep(PlaybackStandby::DefaultIdleTimeout * 3, false, true));
+  // The no-output standby still works.
+  CHECK(!never.shouldSleep(PlaybackStandby::DefaultIdleTimeout * 3 + 1, true, false));
+  CHECK(never.shouldSleep(PlaybackStandby::DefaultIdleTimeout * 3 + 30001, true, false));
+  PlaybackStandby quarter;
+  quarter.setIdleTimeout(15 * 60 * 1000);
+  CHECK(!quarter.shouldSleep(0, false, true));
+  CHECK(quarter.shouldSleep(15 * 60 * 1000, false, true));
 }

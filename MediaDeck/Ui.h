@@ -25,10 +25,14 @@ constexpr int SearchTop = 55, SearchRow = 44;
 enum class Icon { Play, Pause, Back, Forward, Sound, Silent, Heart, Note };
 enum class Local {
   None, PreviousDevice, NextDevice, Spotify, LocalDevices, SpotifyTab,
-  SpotifyItem, SpotifyPage, SpotifyLink, SpotifyDevice,
-  OpenSettings, CloseSettings, BrightnessSlider, BrightnessPreset, VolumeToggle,
-  SearchOpen, SearchEdit, SearchMic, SearchKey, SearchSubmit, SearchMore
+  SpotifyItem, SpotifyPage, SpotifyLink, SpotifyDevice, VolumeToggle,
+  SearchOpen, SearchEdit, SearchMic, SearchKey, SearchSubmit, SearchMore,
+  // Everything from OpenSettings to UpdateInstall is handled by settingsAction().
+  OpenSettings, CloseSettings, SettingsPage, BrightnessSlider, BrightnessPreset,
+  WifiAdd, WifiPick, WifiForget, WifiRescan, WifiPage, WifiKey, WifiJoin,
+  StandbyChoice, SpotifyUnlink, SpotifyClearOutput, VoiceForget, UpdateCheck, UpdateInstall
 };
+inline bool settingsLocal(Local local) { return local >= Local::OpenSettings && local <= Local::UpdateInstall; }
 struct Hit {
   int x, y, w, h;
   const Player* player;
@@ -56,8 +60,17 @@ extern uint32_t volumeOpenUntil;
 
 // Search state.
 extern String searchText, searchDraft;
-extern bool searchEditing, searchNumbers, searchBusy, searchVoice, searchFromHome;
+extern bool searchEditing, searchBusy, searchVoice, searchFromHome;
 extern int searchScroll;
+
+// The on-screen keyboard (Keyboard.cpp). Keys report a character or one of the codes below.
+struct Keyboard {
+  bool numbers = false, shift = false;
+};
+constexpr int KeyMode = -1, KeyDelete = -2, KeyShift = -3;
+extern Keyboard searchKeys;
+void drawKeyboard(const Keyboard& board, const char* actionLabel, Local press, Local submit, bool actionEnabled = true);
+void pressKey(Keyboard& board, String& text, int code, unsigned maximum);
 
 // Drawing primitives (UiKit.cpp).
 const lgfx::IFont* label();
@@ -123,12 +136,23 @@ void searchMore();
 void searchAction(Local action, int index);
 
 // Settings (SettingsView.cpp).
+enum class SettingsScreen { Home, Brightness, Wifi, WifiScan, WifiPassword, Standby, Accounts, Software };
 extern int brightness;
 extern bool adjustingBrightness;
+extern uint32_t idleTimeout;
 void loadSettings();
 void settingsView();
+// Opens Settings at a page, as the main screen does for Wi-Fi setup.
+void openSettings(SettingsScreen screen);
 bool brightnessHit(int x, int y);
 bool slideBrightness(int x);
 void saveBrightness();
 void settingsAction(Local action, int index, int x);
+// Signal bars for an RSSI in dBm; 0 draws them all empty.
+void signalBars(int x, int bottom, int rssi, uint32_t color = White);
+
+// Software updates over Wi-Fi (UpdateView.cpp), shown on the Software settings page.
+void updateOpened();
+void updatePanel();
+void updateAction(Local action);
 }  // namespace ui

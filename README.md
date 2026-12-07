@@ -42,7 +42,9 @@ Screenshots are captured from the device at 2× scale. Album art and track names
    scripts/firmware flash /dev/cu.usbmodem101
    ```
 
-5. **Set up Wi-Fi.** Copy `.env.example` to `.env`, fill in `WIFI_SSID` and `WIFI_PASSWORD`, and send them to the CoreS3 over USB. The CoreS3 stores them and restarts. `.env` is ignored by Git.
+5. **Set up Wi-Fi.** On the CoreS3, tap **Set up Wi-Fi**, pick your network, type its password on the on-screen keyboard, and tap **Join**. The network is saved only once it connects.
+
+   You can also send a network over USB instead: copy `.env.example` to `.env`, fill in `WIFI_SSID` and `WIFI_PASSWORD`, and run the command below. The CoreS3 adds it to its saved networks and restarts. `.env` is ignored by Git.
 
    ```sh
    python3 scripts/provision-media.py /dev/cu.usbmodem101
@@ -60,11 +62,19 @@ Artwork fills the display behind a dark gradient. The large title can wrap onto 
 
 The top bar shows Wi-Fi signal bars on the left, like a phone's signal indicator, followed by the receiver name. On the right are the receiver switcher, the Spotify logo, a speaker button, and the gear. Tap the Spotify logo to open Spotify. When the receiver supports volume or mute, tap the speaker button to show mute, **−**, the level, and **+**. Volume steps are 5 percentage points. The controls hide again 5 seconds after the last volume tap.
 
-Tap the gear on the main screen to adjust display brightness. Drag the slider for a live preview, or use **Dim**, **Default**, or **Max**. The CoreS3 remembers brightness after a restart.
+Tap the gear on the main screen to open **Settings**:
+
+- **Brightness:** drag the slider for a live preview, or use **Dim**, **Default**, or **Max**.
+- **Wi-Fi:** shows the connected network and up to 5 saved networks. Tap **Add** to scan and join another network, or **Forget** twice to remove one. When the current network disappears, the CoreS3 joins the strongest saved network in range.
+- **Screen standby:** how long the screen stays on without playback or touch: 15 or 30 minutes, 1 or 2 hours, or never.
+- **Accounts:** whether Spotify is linked, the default Spotify output, and the Groq voice key. **Unlink** (Spotify) and **Forget key** (Groq) ask for a second tap. Unlinking restarts the CoreS3.
+- **Software:** the firmware version, network address, and free memory.
+
+Settings are kept across restarts.
 
 With Spotify linked, the screen goes into standby after 30 seconds with no local renderer or available Spotify Connect output. The CoreS3 keeps discovery running and wakes when an output appears. Tap the screen to wake it manually.
 
-When nothing is playing, the screen sleeps after 60 minutes without playback or touch, even without Wi-Fi or a receiver. While the screen sleeps, receivers are polled less often and artwork isn't downloaded. Tap the screen to wake it at the saved brightness.
+When nothing is playing, the screen sleeps after 60 minutes without playback or touch, even without Wi-Fi or a receiver. Change the time or turn this off under **Settings > Screen standby**. While the screen sleeps, receivers are polled less often and artwork isn't downloaded. Tap the screen to wake it at the saved brightness.
 
 ## Receiver support
 
@@ -96,7 +106,7 @@ The display uses antialiased Atkinson Hyperlegible glyphs and smooth control out
 
 ## Spotify on the CoreS3
 
-Tap the Spotify logo, then **Devices**, to see available Spotify Connect outputs for the linked account. The list refreshes automatically while open. Tap a device to select it and transfer any active session. When you haven't selected an output, a playlist or saved track starts on the active device or the only available device. If there are multiple idle devices, choose one first.
+Tap the Spotify logo, then **Devices**, to see available Spotify Connect outputs for the linked account. The list refreshes automatically while open. Tap a device to select it and transfer any active session. The CoreS3 remembers the selected device as the default output, even after a restart. A playlist or saved track starts on the default output when it's available, otherwise on the active device or the only available device. If there are multiple idle devices, choose one first. Clear the default under **Settings > Accounts**.
 
 Selecting a playlist starts its Spotify context. Selecting a saved track plays it and the tracks after it on the current page. Tap the heart to add the track to Liked Songs. A green heart means it is saved. Tap it again to remove the track. Tap the artwork or its **QR code** button on the **Playing** screen to open the current track's Spotify link as a QR code. Spotify audio plays on the chosen Connect output.
 

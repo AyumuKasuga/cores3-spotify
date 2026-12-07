@@ -7,34 +7,6 @@
 
 namespace ui {
 namespace {
-void searchKeyboard() {
-  constexpr const char* letters[] = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
-  constexpr const char* numbers[] = {"1234567890", "-&.'!?_", "@+/():"};
-  for (int row = 0; row < 3; ++row) {
-    const char* keys = searchNumbers ? numbers[row] : letters[row];
-    const int count = strlen(keys);
-    for (int i = 0; i < count; ++i) {
-      const int x = (W - count * 31) / 2 + i * 31;
-      const int y = 61 + row * 42;
-      canvas.fillSmoothRoundRect(x, y, 29, 38, 6, Button);
-      center(String(keys[i]), x + 14, y + 9, label(), White);
-      localHit(x, y, 31, 41, Local::SearchKey, keys[i]);
-    }
-  }
-  canvas.fillSmoothRoundRect(7, 190, 53, 43, 7, Button);
-  center(searchNumbers ? "ABC" : "123", 33, 203, &fonts::DejaVu12, White);
-  localHit(5, 189, 57, 48, Local::SearchKey, -1);
-  canvas.fillSmoothRoundRect(64, 190, 111, 43, 7, Button);
-  center("Space", 119, 203, &fonts::DejaVu12, White);
-  localHit(63, 189, 113, 48, Local::SearchKey, ' ');
-  canvas.fillSmoothRoundRect(179, 190, 60, 43, 7, Button);
-  center("Delete", 208, 203, &fonts::DejaVu12, White);
-  localHit(178, 189, 62, 48, Local::SearchKey, -2);
-  canvas.fillSmoothRoundRect(243, 190, 70, 43, 7, Ice);
-  center("Search", 278, 203, &fonts::DejaVu12, Base);
-  localHit(241, 189, 76, 48, Local::SearchSubmit);
-}
-
 int searchMaxScroll() {
   if (!spotify || spotify->page != SpotifyPage::Search) return 0;
   const int height = int(spotify->items.size()) * SearchRow + (spotify->more ? SearchRow : 0);
@@ -108,7 +80,7 @@ void searchView() {
   if (voice != VoiceStatus::Sending) localHit(263, 0, 57, 52, Local::SearchMic);
 
   if (searchEditing) {
-    searchKeyboard();
+    drawKeyboard(searchKeys, "Search", Local::SearchKey, Local::SearchSubmit);
     return;
   }
   if (recording) {
@@ -218,9 +190,7 @@ void searchAction(Local action, int index) {
       searchVoice = voiceRecord() || voiceStatus() == VoiceStatus::Limited;
     }
   } else if (action == Local::SearchKey) {
-    if (index == -1) searchNumbers = !searchNumbers;
-    else if (index == -2) clipLast(searchDraft);
-    else if (searchDraft.length() < 160) searchDraft += char(index);
+    pressKey(searchKeys, searchDraft, index, 160);
   } else if (action == Local::SearchSubmit) {
     searchVoice = false;
     submitSearch(index ? searchText : searchDraft);
