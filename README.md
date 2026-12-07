@@ -49,6 +49,8 @@ Open the link printed by the script and approve the requested permissions. Copy 
 
 To unlink, run the same script with `--forget` in place of the Client ID option. You can also revoke access in your [Spotify account's Apps page](https://www.spotify.com/account/apps/).
 
+Spotify can limit Devices, catalog search, library, or playback requests independently. The display shows the retry time when Spotify asks it to wait. If it says **Spotify denied access**, check the Spotify app and account permissions. [Spotify rate limits](https://developer.spotify.com/documentation/web-api/concepts/rate-limits) · [Development Mode quotas](https://developer.spotify.com/documentation/web-api/concepts/quota-modes)
+
 ## Search Spotify
 
 Open Spotify on the CoreS3 and tap the magnifying glass in the lower-left corner of **Playing**. Tap the query field to type. Scroll through the mixed results and tap a song, album, artist, or playlist to play it on the selected output.

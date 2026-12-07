@@ -555,7 +555,9 @@ const char* spotifyNote(SpotifyStatus status) {
     case SpotifyStatus::Unlinked: return "Link Spotify over USB";
     case SpotifyStatus::Loading: return "Connecting to Spotify";
     case SpotifyStatus::ChooseDevice: return "Choose a playback device";
-    case SpotifyStatus::Limited: return "Spotify access unavailable";
+    case SpotifyStatus::Forbidden: return "Spotify denied access";
+    case SpotifyStatus::RateLimited: return "Spotify rate limit";
+    case SpotifyStatus::QuotaExceeded: return "Spotify quota reached";
     case SpotifyStatus::Offline: return "Spotify is offline";
     case SpotifyStatus::SignIn: return "Link your account again";
     case SpotifyStatus::Ready: return "";
@@ -676,7 +678,7 @@ int searchMaxScroll() {
 }
 
 void searchMore() {
-  if (spotify && spotify->searchRetryAt && int32_t(spotify->searchRetryAt - millis()) > 0) return;
+  if (spotify && spotify->retryAt && int32_t(spotify->retryAt - millis()) > 0) return;
   if (!searchBusy && spotify && spotify->page == SpotifyPage::Search && spotify->more && spotifyMoreSearch()) {
     searchBusy = true;
   }
@@ -736,14 +738,14 @@ void searchView() {
   }
   const SpotifyFrame* view = spotify && spotify->page == SpotifyPage::Search &&
                              spotify->searchQuery == searchText ? spotify.get() : nullptr;
-  const int32_t retry = view && view->searchRetryAt ? int32_t(view->searchRetryAt - millis()) : 0;
+  const int32_t retry = view && view->retryAt ? int32_t(view->retryAt - millis()) : 0;
   if (!view || view->items.empty()) {
     const char* heading = searchVoice ? voiceNote(voice) : "";
     if (searchBusy) heading = "Searching...";
     else if (!*heading && view && view->status != SpotifyStatus::Ready) heading = spotifyNote(view->status);
     else if (!*heading) heading = searchText.isEmpty() ? "Tap the mic or search field" : "No results";
-    if (!searchBusy && view && view->searchRetryAt) {
-      heading = retry > 0 ? "Spotify rate limit" : "Spotify search ready to retry";
+    if (!searchBusy && view && view->retryAt) {
+      heading = retry > 0 ? spotifyNote(view->status) : "Spotify search ready to retry";
       if (retry > 0) center("Retry in " + timeText((retry + 999) / 1000), 160, 140, &fonts::DejaVu12, Muted);
       else {
         canvas.fillSmoothRoundRect(103, 134, 114, 44, 9, Button);
@@ -779,7 +781,7 @@ void searchView() {
   }
   const int footer = SearchTop + int(view->items.size()) * SearchRow - searchScroll;
   if (view->more && footer < H) {
-    center(retry > 0 ? "Spotify rate limit" : searchBusy ? "Loading more..." : "More results",
+    center(retry > 0 ? spotifyNote(view->status) : searchBusy ? "Loading more..." : "More results",
            160, footer + 12, &fonts::DejaVu12, Ice);
     localHit(9, footer, 302, SearchRow, Local::SearchMore);
   }
@@ -825,9 +827,17 @@ void spotifyView(const Player* renderer) {
   }
   const auto& view = *spotify;
   const bool ready = view.status == SpotifyStatus::Ready;
+  if (spotifyTab == SpotifyPage::NowPlaying) {
+    canvas.fillSmoothCircle(36, 207, 22, Button);
+    searchGlyph(36, 207, Ice);
+    localHit(11, 182, 50, 50, Local::SearchOpen);
+  }
   if (!ready && view.status != SpotifyStatus::ChooseDevice) {
     center(spotifyNote(view.status), 160, 109, label(), White);
-    if (view.status == SpotifyStatus::Unlinked || view.status == SpotifyStatus::SignIn) {
+    const int32_t retry = view.retryAt ? int32_t(view.retryAt - millis()) : 0;
+    if (retry > 0) {
+      center("Retry in " + timeText((retry + 999) / 1000), 160, 140, &fonts::DejaVu12, Muted);
+    } else if (view.status == SpotifyStatus::Unlinked || view.status == SpotifyStatus::SignIn) {
       center("Use the one-time setup script", 160, 140, &fonts::DejaVu12, Muted);
     }
     return;
@@ -856,9 +866,6 @@ void spotifyView(const Player* renderer) {
     return;
   }
   const auto& player = view.player;
-  canvas.fillSmoothCircle(36, 207, 22, Button);
-  searchGlyph(36, 207, Ice);
-  localHit(11, 182, 50, 50, Local::SearchOpen);
   if (player.title.isEmpty()) {
     center("Nothing playing", 160, 108, label(), White);
     center("Play from a playlist or Liked Songs", 160, 141, &fonts::DejaVu12, Muted);
@@ -1231,6 +1238,17 @@ void sendDisplayState() {
   data["connected"] = connected();
   data["brightness"] = brightness;
   data["standby"] = displayAsleep;
+  if (spotify) {
+    auto info = data["spotify_api"].to<JsonObject>();
+    info["http"] = spotify->httpStatus;
+    info["page"] = static_cast<unsigned>(spotify->page);
+    if (spotify->retryAt && int32_t(spotify->retryAt - millis()) > 0) {
+      info["retry_ms"] = spotify->retryAt - millis();
+    }
+#ifdef MEDIADECK_DIAGNOSTICS
+    info["message"] = spotify->apiError;
+#endif
+  }
 #ifdef MEDIADECK_DIAGNOSTICS
   if (searchShowing()) {
     auto info = data["search"].to<JsonObject>();
@@ -1240,8 +1258,8 @@ void sendDisplayState() {
       info["count"] = spotify->items.size();
       info["busy"] = searchBusy;
       info["http"] = spotify->searchStatus;
-      if (spotify->searchRetryAt && int32_t(spotify->searchRetryAt - millis()) > 0) {
-        info["retry_ms"] = spotify->searchRetryAt - millis();
+      if (spotify->retryAt && int32_t(spotify->retryAt - millis()) > 0) {
+        info["retry_ms"] = spotify->retryAt - millis();
       }
       auto types = info["types"].to<JsonArray>();
       for (const auto& item : spotify->items) types.add(item.type);

@@ -15,6 +15,20 @@ constexpr int SearchLimit = 96;
 constexpr char Api[] = "https://api.spotify.com/v1";
 constexpr char TokenUrl[] = "https://accounts.spotify.com/api/token";
 enum class RequestKind { Open, Close, PlayItem, SelectDevice, Control, ToggleTrack, Search, MoreSearch };
+enum class ApiGroup { PlaybackState, PlaybackControl, Devices, Playlists, Library, Search, Count };
+
+struct Backoff {
+  uint32_t until = 0;
+  SpotifyStatus status = SpotifyStatus::RateLimited;
+};
+
+ApiGroup apiGroup(const char* method, const String& path) {
+  if (path.startsWith("/search?")) return ApiGroup::Search;
+  if (path == "/me/player/devices") return ApiGroup::Devices;
+  if (path.startsWith("/me/playlists")) return ApiGroup::Playlists;
+  if (path.startsWith("/me/tracks") || path.startsWith("/me/library")) return ApiGroup::Library;
+  return !strcmp(method, "GET") ? ApiGroup::PlaybackState : ApiGroup::PlaybackControl;
+}
 
 struct Request {
   RequestKind kind;
@@ -137,10 +151,12 @@ class Spotify {
   SpotifyFrame view;
   String access, query;
   bool active = false;
-  uint32_t expiry = 0, rateLimitUntil = 0, nextPoll = 0, positionAt = 0, savedRetry = 0;
-  uint32_t nextDevices = 0, searchRateLimitUntil = 0;
+  uint32_t expiry = 0, nextPoll = 0, positionAt = 0, savedRetry = 0, nextDevices = 0;
+  Backoff authBackoff, apiBackoff[static_cast<unsigned>(ApiGroup::Count)];
 
   bool token();
+  void setLimit(const String& body, int retry, Backoff& backoff);
+  bool applyBackoff(const Backoff& backoff);
   int api(const char* method, const String& path, const String& payload, JsonDocument& out);
   void nowPlaying();
   void library();
@@ -154,8 +170,28 @@ class Spotify {
   void handle(const Request& request);
 };
 
+void Spotify::setLimit(const String& body, int retry, Backoff& backoff) {
+  JsonDocument data;
+  deserializeJson(data, body);
+  const char* reason = data["error"]["reason"] | "";
+  const bool quota = !strcmp(reason, "QUOTA_EXCEEDED");
+  if (retry <= 0) retry = quota ? 300 : 30;
+  backoff.until = millis() + std::clamp(retry, 1, 86400) * 1000;
+  backoff.status = quota ? SpotifyStatus::QuotaExceeded : SpotifyStatus::RateLimited;
+  applyBackoff(backoff);
+}
+
+bool Spotify::applyBackoff(const Backoff& backoff) {
+  if (!backoff.until || int32_t(backoff.until - millis()) <= 0) return false;
+  view.status = backoff.status;
+  view.retryAt = backoff.until;
+  view.httpStatus = 429;
+  return true;
+}
+
 bool Spotify::token() {
   if (!access.isEmpty() && int32_t(expiry - millis()) > 0) return true;
+  if (applyBackoff(authBackoff)) return false;
   if (!time(nullptr) || time(nullptr) < 1700000000) {
     view.status = SpotifyStatus::Loading;
     return false;
@@ -165,13 +201,14 @@ bool Spotify::token() {
   String body;
   int retry;
   const int status = httpsText(TokenUrl, "POST", form, "application/x-www-form-urlencoded", "", body, retry);
+  view.httpStatus = status;
   if (status == 429) {
-    rateLimitUntil = millis() + std::clamp(retry, 2, 86400) * 1000;
-    view.status = SpotifyStatus::Limited;
+    setLimit(body, retry, authBackoff);
     return false;
   }
   if (status != 200) {
-    view.status = (status == 400 || status == 401) ? SpotifyStatus::SignIn : SpotifyStatus::Offline;
+    view.status = (status == 400 || status == 401) ? SpotifyStatus::SignIn :
+                  status == 403 ? SpotifyStatus::Forbidden : SpotifyStatus::Offline;
     return false;
   }
   JsonDocument data;
@@ -191,6 +228,11 @@ bool Spotify::token() {
 }
 
 int Spotify::api(const char* method, const String& path, const String& payload, JsonDocument& out) {
+  view.retryAt = 0;
+  view.httpStatus = 0;
+#ifdef MEDIADECK_DIAGNOSTICS
+  view.apiError = "";
+#endif
   if (account.id.isEmpty()) {
     view.status = SpotifyStatus::Unlinked;
     return 0;
@@ -199,29 +241,29 @@ int Spotify::api(const char* method, const String& path, const String& payload, 
     view.status = SpotifyStatus::Offline;
     return 0;
   }
-  const bool catalogSearch = path.startsWith("/search?");
-  const uint32_t now = millis();
-  if ((rateLimitUntil && int32_t(rateLimitUntil - now) > 0) ||
-      (catalogSearch && searchRateLimitUntil && int32_t(searchRateLimitUntil - now) > 0)) {
-    view.status = SpotifyStatus::Limited;
-    return 429;
-  }
-  if (!token()) return view.status == SpotifyStatus::Limited ? 429 : 0;
+  auto& backoff = apiBackoff[static_cast<unsigned>(apiGroup(method, path))];
+  if (applyBackoff(backoff)) return 429;
+  if (!token()) return view.httpStatus == 429 ? 429 : 0;
   String body;
   int retry;
   const int status = httpsText(String(Api) + path, method, payload,
                               payload.isEmpty() ? "" : "application/json", access, body, retry);
+  view.httpStatus = status;
+#ifdef MEDIADECK_DIAGNOSTICS
+  if ((status == 403 || status == 429) && !deserializeJson(out, body)) {
+    view.apiError = String(out["error"]["message"] | "").substring(0, 100);
+    out.clear();
+  }
+#endif
   if (status == 401) {
     access = "";
     view.status = SpotifyStatus::SignIn;
   } else if (status == 429) {
-    auto& until = catalogSearch ? searchRateLimitUntil : rateLimitUntil;
-    until = millis() + std::clamp(retry, 2, 86400) * 1000;
-    view.status = SpotifyStatus::Limited;
+    setLimit(body, retry, backoff);
   } else if (status <= 0 || status >= 500) {
     view.status = SpotifyStatus::Offline;
   } else if (status == 403) {
-    view.status = SpotifyStatus::Limited;
+    view.status = SpotifyStatus::Forbidden;
   } else if (status == 200 && !strcmp(method, "GET") && deserializeJson(out, body)) {
     view.status = SpotifyStatus::Offline;
     return 0;
@@ -235,7 +277,7 @@ bool Spotify::discoverDevices() {
   const auto entries = devices["devices"].as<JsonArrayConst>();
   if (status != 200 || entries.isNull()) {
     outputs.store(SpotifyOutputs::Unknown);
-    nextDevices = millis() + 8000;
+    nextDevices = view.retryAt ? view.retryAt : millis() + 8000;
     return false;
   }
   view.devices.clear();
@@ -352,6 +394,11 @@ void Spotify::nowPlaying() {
     savedRetry = sampled + 20000;
     if (readSaved(uri, view.saved)) view.savedKnown = true;
     view.status = SpotifyStatus::Ready;
+    view.retryAt = 0;
+    view.httpStatus = status;
+#ifdef MEDIADECK_DIAGNOSTICS
+    view.apiError = "";
+#endif
   }
 }
 
@@ -383,12 +430,6 @@ void Spotify::search(bool more) {
 #ifdef MEDIADECK_DIAGNOSTICS
   view.searchStatus = status;
 #endif
-  view.searchRetryAt = 0;
-  if (status == 429) {
-    view.searchRetryAt = searchRateLimitUntil &&
-                         (!rateLimitUntil || int32_t(searchRateLimitUntil - rateLimitUntil) >= 0) ?
-                         searchRateLimitUntil : rateLimitUntil;
-  }
   if (status == 200) {
     std::vector<std::pair<int, SpotifyItem>> results;
     const String words = searchWords(query);
@@ -538,9 +579,10 @@ void Spotify::handle(const Request& request) {
     view.items.clear();
     view.more = false;
     view.searching = false;
+    view.retryAt = 0;
+    view.httpStatus = 0;
     if (request.page == SpotifyPage::Search) {
       view.searchQuery = query = "";
-      view.searchRetryAt = 0;
     }
     publish(view);
     nextPoll = 0;
@@ -596,14 +638,26 @@ void Spotify::loop() {
       else if (view.page == SpotifyPage::Devices) discoverDevices();
       else library();
       publish(view);
-      nextPoll = millis() + (view.page == SpotifyPage::NowPlaying ? 3000 :
-                            view.page == SpotifyPage::Devices ? 8000 : 30000);
+      nextPoll = view.retryAt ? view.retryAt :
+                 millis() + (view.status == SpotifyStatus::Forbidden ? 30000 :
+                             view.page == SpotifyPage::NowPlaying ? 3000 :
+                             view.page == SpotifyPage::Devices ? 8000 : 30000);
     }
     if (checkOutputs && view.page != SpotifyPage::Devices &&
         (!nextDevices || int32_t(millis() - nextDevices) >= 0)) {
       const auto status = view.status;
+      const auto retryAt = view.retryAt;
+      const auto httpStatus = view.httpStatus;
+#ifdef MEDIADECK_DIAGNOSTICS
+      const auto apiError = view.apiError;
+#endif
       discoverDevices();
       view.status = status;
+      view.retryAt = retryAt;
+      view.httpStatus = httpStatus;
+#ifdef MEDIADECK_DIAGNOSTICS
+      view.apiError = apiError;
+#endif
     }
   }
 }

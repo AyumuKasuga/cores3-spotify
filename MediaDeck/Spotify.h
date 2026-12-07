@@ -3,7 +3,7 @@
 #include "Deck.h"
 
 enum class SpotifyPage { NowPlaying, Playlists, LikedSongs, Devices, Search };
-enum class SpotifyStatus { Unlinked, Loading, Ready, ChooseDevice, Limited, Offline, SignIn };
+enum class SpotifyStatus { Unlinked, Loading, Ready, ChooseDevice, Forbidden, RateLimited, QuotaExceeded, Offline, SignIn };
 enum class SpotifyOutputs { Unknown, Empty, Available };
 enum class SpotifyResult { None, Success, Failed, Saved, Removed };
 
@@ -28,12 +28,14 @@ struct SpotifyFrame {
   bool savedKnown = false;
   bool more = false;
   bool searching = false;
-  uint32_t searchRetryAt = 0;
+  uint32_t retryAt = 0;
+  int httpStatus = 0;
   int offset = 0;
   String trackUri, spotifyLink, searchQuery;
 #ifdef MEDIADECK_DIAGNOSTICS
   int controlStatus = 0;
   int searchStatus = 0;
+  String apiError;
 #endif
 };
 

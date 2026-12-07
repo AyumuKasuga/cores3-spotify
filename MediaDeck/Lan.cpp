@@ -199,6 +199,14 @@ int httpsText(const String& url, const char* method, const String& body, const S
   http.collectHeaders(headers, 1);
   const int code = http.sendRequest(method, body);
   if (code == 429) retryAfter = http.header("Retry-After").toInt();
+  if (code == 403 || code == 429) {
+    constexpr int ErrorLimit = 2048;
+    if (http.getSize() <= ErrorLimit) {
+      BoundedString sink(text, ErrorLimit);
+      http.writeToStream(&sink);
+    }
+    return code;
+  }
   constexpr int MaxResponse = 64 * 1024;
   if (code != 200 || (strcmp(method, "GET") && bearer.length())) return code;
   if (http.getSize() > MaxResponse) return 0;

@@ -15,6 +15,7 @@ Media Deck is the standalone firmware for the M5Stack CoreS3. It runs discovery,
 
 - The fullscreen artwork player and Spotify Playing view both route Spotify controls to the matching active session. Use the local receiver for volume when available. Require a unique metadata match when Spotify sends an opaque device name. Never carry progress across tracks.
 - Spotify mutation requests with empty POST or PUT bodies need an explicit zero content length. Accept success throughout the HTTP 2xx range. The heart acts on the displayed track URI and toggles the saved state.
+- Keep Spotify API cooldowns scoped to the affected request group. Honor `Retry-After` and distinguish denied access, rate limits, and Development Mode quota responses. Token refresh has its own cooldown.
 - Standby requires successful confirmation of no Spotify outputs and no local receiver. Discovery stays active while the screen sleeps. Wake restores the saved brightness.
 - The normal build supports USB `HELLO`, `STATUS`, and `STATE`. Use the `media-diagnostics` target for `FRAME`, `TAP`, `SWIPE`, and vertical search `DRAG`. Leave the normal build installed after device testing.
 - Wi-Fi credentials live in the ignored `.env`. Spotify refresh tokens live in the CoreS3 preferences. Keep credentials, generated builds, diagnostics, and logs out of Git.
