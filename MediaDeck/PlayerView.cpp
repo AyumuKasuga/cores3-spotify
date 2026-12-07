@@ -115,6 +115,18 @@ void roundButton(const Player& p, int x, int y, int r, Icon shape, Control actio
   const bool fromSpotify = p.kind == "spotify";
   const bool busy = fromSpotify ? spotifyPending : pending;
   const bool liked = fromSpotify && action == Like && spotify->savedKnown && spotify->saved;
+  if (action == Previous || action == Next) {
+    if (trackChangePending(p, action)) {
+      canvas.fillSmoothCircle(x, y, r, Ice);
+      for (int dx = -6; dx <= 6; dx += 6) canvas.fillSmoothCircle(x + dx, y, 1.5f, Base);
+      return;
+    }
+    if (busy) {
+      canvas.fillSmoothCircle(x, y, r, Panel);
+      icon(shape, x, y, Dim);
+      return;
+    }
+  }
   // A pending command dims the primary button unless its result is already shown.
   const uint32_t color = primary ? (busy && !expecting(p) ? Muted : fromSpotify ? Green : Ice) : liked ? Green : Button;
   canvas.fillSmoothCircle(x, y, r, enabled ? color : Panel);

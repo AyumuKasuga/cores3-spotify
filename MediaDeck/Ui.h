@@ -26,7 +26,7 @@ enum class Icon { Play, Pause, Back, Forward, Sound, Silent, Heart, Note };
 enum class Local {
   None, PreviousDevice, NextDevice, Spotify, LocalDevices, SpotifyTab,
   SpotifyItem, SpotifyPage, SpotifyLink, SpotifyDevice, VolumeToggle,
-  SearchOpen, SearchEdit, SearchMic, SearchKey, SearchSubmit, SearchMore,
+  SearchOpen, SearchBack, SearchEdit, SearchMic, SearchKey, SearchSubmit, SearchMore,
   // Everything from OpenSettings to UpdateInstall is handled by settingsAction().
   OpenSettings, CloseSettings, SettingsPage, BrightnessSlider, BrightnessPreset,
   WifiAdd, WifiPick, WifiForget, WifiRescan, WifiPage, WifiKey, WifiJoin,
@@ -125,6 +125,7 @@ void controlFinished(bool fromSpotify, bool ok);
 // Reapplies a pending change to a newly received frame.
 void applyExpected();
 bool expecting(const Player& player);
+bool trackChangePending(const Player& player, Control control);
 
 // Search (SearchView.cpp).
 bool searchShowing();

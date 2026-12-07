@@ -58,7 +58,7 @@ Cast and DLNA speakers appear within a few seconds. Unplug the computer whenever
 
 One receiver fills the 320 × 240 display, with a playing receiver selected by default. When more than one receiver is available, swipe left or right, or use the arrows in the top bar to switch. While you drag, the page follows your finger and shows the next receiver's name and dots for your position; let go early to stay put. A manual selection stays visible while the receiver is available.
 
-Artwork fills the display behind a dark gradient. The large title can wrap onto two lines. Elapsed time and time remaining appear when the receiver supplies reliable timing. The progress bar is touch-seekable when the receiver also supports seeking. Each player exposes the play, pause, and track skip controls available for its current source. A heart appears for Google Cast apps that advertise a Like action.
+Artwork fills the display behind a dark gradient. The large title can wrap onto two lines. Elapsed time and time remaining appear when the receiver supplies reliable timing. The progress bar is touch-seekable when the receiver also supports seeking. Each player exposes the play, pause, and track skip controls available for its current source. A tapped **Next** or **Previous** button shows three dots while the command is pending. A heart appears for Google Cast apps that advertise a Like action.
 
 The top bar shows Wi-Fi signal bars on the left, like a phone's signal indicator, followed by the receiver name. On the right are the receiver switcher, the Spotify logo, a speaker button, and the gear. Tap the Spotify logo to open Spotify. When the receiver supports volume or mute, tap the speaker button to show mute, **−**, the level, and **+**. Volume steps are 5 percentage points. The controls hide again 5 seconds after the last volume tap.
 
@@ -174,7 +174,7 @@ The Playing view also shows podcast episodes. Spotify can limit Devices, catalog
 
 ## Search Spotify
 
-Tap the magnifying glass in the lower-left corner of the main screen or Spotify's **Playing** screen. Tap the query field to type. Scroll through the mixed results and tap a song, album, artist, or playlist to play it on the selected output. Back returns you to the screen you opened Search from.
+Tap the magnifying glass in the lower-left corner of the main screen or Spotify's **Playing** screen. Tap the query field to type. Scroll through the mixed results and tap a song, album, artist, or playlist to play it on the selected output. **Back** returns to the screen you opened Search from, even while the keyboard is open or a result is starting.
 
 For voice search, create a key from the [Groq API keys page](https://console.groq.com/keys). With the CoreS3 connected over USB, run the command below with its serial port and enter the key at the hidden prompt. The firmware stores the key on the CoreS3.
 

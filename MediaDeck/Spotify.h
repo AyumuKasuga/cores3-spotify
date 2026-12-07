@@ -50,7 +50,7 @@ struct SpotifyFrame {
 void startSpotify();
 SpotifyFrame* nextSpotifyFrame();
 bool spotifyOpen(SpotifyPage page, int offset = 0);
-void spotifyClose();
+bool spotifyClose();
 void spotifyWatchLocal(bool watch);
 void spotifyWatchOutputs(bool watch);
 void spotifyDisplaySleep(bool sleep);

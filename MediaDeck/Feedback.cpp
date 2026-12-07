@@ -33,6 +33,12 @@ struct Deferred {
   int value = 0;
 } deferred;
 
+// Receiver and Spotify commands can run independently (for example a skip and local volume).
+struct TrackChange {
+  String id;
+  Control control = Play;
+} trackChanges[2];
+
 Player* findPlayer(bool fromSpotify, const String& id) {
   if (fromSpotify) return spotify && spotify->player.id == id ? &spotify->player : nullptr;
   if (!model) return nullptr;
@@ -59,13 +65,6 @@ void apply(Player& player, uint32_t sampled) {
       player.positionEstimated = false;
       break;
     }
-    case Previous:
-    case Next:
-      if (player.title == expected.title) {
-        player.position = 0;
-        player.positionEstimated = false;
-      }
-      break;
     default: break;
   }
 }
@@ -127,7 +126,6 @@ void expect(const Player& player, Control control, int value) {
     applySaved();
     return;
   }
-  expected.title = player.title;
   expected.active = control != Seek || player.duration > 0;
   if (Player* target = findPlayer(fromSpotify, player.id)) {
     apply(*target, fromSpotify && spotify ? spotify->sampled : model ? model->sampled : millis());
@@ -178,9 +176,17 @@ const char* commandProblemText(CommandResult result) {
 bool sendControl(const Player& player, Control control, int value) {
   const bool fromSpotify = player.kind == "spotify";
   const bool busy = fromSpotify ? spotifyPending : pending;
+  auto& trackChange = trackChanges[fromSpotify];
+  if (control == Next || control == Previous) {
+    if (busy || !send(fromSpotify, player.id, control, value)) return false;
+    trackChange = {player.id, control};
+    if (expected.spotify == fromSpotify) expected.active = false;
+    return true;
+  }
   if (busy) {
     // Coalesce rapid volume taps into one follow-up command instead of dropping them.
-    if ((control != Volume && control != Mute) || !expected.active || expected.id != player.id) return false;
+    if ((control != Volume && control != Mute) || !trackChange.id.isEmpty() ||
+        !expected.active || expected.spotify != fromSpotify || expected.id != player.id) return false;
     deferred = {true, fromSpotify, player.id, control, value};
     expected.control = control;
     expected.value = value;
@@ -195,6 +201,11 @@ bool sendControl(const Player& player, Control control, int value) {
 }
 
 void controlFinished(bool fromSpotify, bool ok) {
+  auto& trackChange = trackChanges[fromSpotify];
+  if (!trackChange.id.isEmpty()) {
+    trackChange = {};
+    return;
+  }
   if (!expected.active || expected.spotify != fromSpotify) {
     deferred.active = false;
     return;
@@ -239,4 +250,9 @@ void applyExpected() {
 }
 
 bool expecting(const Player& player) { return expected.active && expected.id == player.id; }
+
+bool trackChangePending(const Player& player, Control control) {
+  const auto& change = trackChanges[player.kind == "spotify"];
+  return change.control == control && change.id == player.id;
+}
 }  // namespace ui

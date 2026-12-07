@@ -214,7 +214,7 @@ void render() {
   settingsShortcut();
   searchShortcut();
 
-  if (local && localSpotify && playback == &spotify->player) spotifyNotice(*spotify);
+  if (spotify && playback == &spotify->player) spotifyNotice(*spotify);
   if (!drawToast(143) && !devices.empty() && !connected()) {
     const char* message = connectionStatus() == Connection::Wifi ? "Wi-Fi disconnected" : "Network unavailable";
     canvas.fillSmoothRoundRect(72, 143, 176, 26, 9, Button);
@@ -249,7 +249,8 @@ void tap(int x, int y) {
         volumeOpenUntil = int32_t(volumeOpenUntil - millis()) > 0 ? 0 : millis() + VolumeOpenMs;
       } else if (settingsLocal(action)) {
         settingsAction(action, index, x);
-      } else if ((action == Local::SearchOpen && !spotifyPending) || action == Local::SearchEdit ||
+      } else if ((action == Local::SearchOpen && !spotifyPending) || action == Local::SearchBack ||
+                 action == Local::SearchEdit ||
                  action == Local::SearchMic || action == Local::SearchKey ||
                  action == Local::SearchSubmit || action == Local::SearchMore) {
         searchAction(action, index);
@@ -401,11 +402,16 @@ void updateDeck() {
   }
   if (SpotifyFrame* next = nextSpotifyFrame()) {
     spotify.reset(next);
-    if (next->page == SpotifyPage::Search && next->searchQuery == searchText) searchBusy = next->searching;
+    if (searchShowing() && next->page == SpotifyPage::Search && next->searchQuery == searchText) {
+      searchBusy = next->searching;
+    }
     changed = true;
   }
   if (const auto result = spotifyResult(); result != SpotifyResult::None) {
-    if (spotifyStarting && result == SpotifyResult::Success) spotifyTab = SpotifyPage::NowPlaying;
+    if (spotifyStarting && result == SpotifyResult::Success) {
+      spotifyTab = SpotifyPage::NowPlaying;
+      searchBusy = false;
+    }
     spotifyStarting = spotifyPending = false;
     lastSpotifyResult = result;
     if (result == SpotifyResult::Saved) showToast("Added to Liked Songs", Green, 1800);

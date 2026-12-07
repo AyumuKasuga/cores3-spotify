@@ -689,7 +689,7 @@ SpotifyFrame* nextSpotifyFrame() {
 }
 
 bool spotifyOpen(SpotifyPage page, int offset) { return enqueue({RequestKind::Open, page, offset, Play, ""}); }
-void spotifyClose() { enqueue({RequestKind::Close, SpotifyPage::NowPlaying, 0, Play, ""}); }
+bool spotifyClose() { return enqueue({RequestKind::Close, SpotifyPage::NowPlaying, 0, Play, ""}); }
 void spotifyWatchLocal(bool watch) { watchingLocal.store(watch); }
 void spotifyWatchOutputs(bool watch) { watchingOutputs.store(watch); }
 void spotifyDisplaySleep(bool sleep) { sleepingDisplay.store(sleep); }

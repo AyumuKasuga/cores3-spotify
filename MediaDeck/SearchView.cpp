@@ -62,7 +62,7 @@ void searchView() {
   canvas.fillSmoothRoundRect(7, 5, 41, 44, 9, Button);
   stroke(29, 20, 23, 27, Ice, 1.3f);
   stroke(23, 27, 29, 34, Ice, 1.3f);
-  localHit(0, 0, 49, 52, Local::SearchOpen);
+  localHit(0, 0, 49, 52, Local::SearchBack);
   canvas.fillSmoothRoundRect(53, 5, 206, 44, 9, Panel);
   const String& query = searchEditing ? searchDraft : searchText;
   text(query.isEmpty() ? "Search Spotify" : query, 62, 17, 187, label(), query.isEmpty() ? Muted : White);
@@ -155,21 +155,20 @@ void searchView() {
 }
 
 void searchAction(Local action, int index) {
-  if (action == Local::SearchOpen) {
-    if (searchShowing() && searchEditing) {
-      searchEditing = false;
-    } else if (searchShowing()) {
-      voiceCancel();
-      searchVoice = searchBusy = false;
-      spotifyTab = SpotifyPage::NowPlaying;
-      spotify.reset();
-      if (searchFromHome) {
-        showingSpotify = false;
-        spotifyClose();
-      } else {
-        spotifyOpen(spotifyTab);
-      }
-    } else if (spotifyOpen(SpotifyPage::Search)) {
+  if (action == Local::SearchBack) {
+    const bool leaving = searchFromHome ? spotifyClose() : spotifyOpen(SpotifyPage::NowPlaying);
+    if (!leaving) {
+      showToast("Spotify is busy. Try again.");
+      return;
+    }
+    voiceCancel();
+    searchVoice = searchBusy = searchEditing = false;
+    spotifyStarting = false;
+    spotifyTab = SpotifyPage::NowPlaying;
+    showingSpotify = !searchFromHome;
+    spotify.reset();
+  } else if (action == Local::SearchOpen) {
+    if (spotifyOpen(SpotifyPage::Search)) {
       searchFromHome = !showingSpotify;
       showingSpotify = true;
       spotifyTab = SpotifyPage::Search;
