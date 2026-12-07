@@ -2,6 +2,14 @@
 
 Media Deck turns an M5Stack CoreS3 into a standalone touchscreen remote for music on your local network. It finds Google Cast and UPnP/DLNA speakers on its own, shows artwork and timing, and controls playback and volume over Wi-Fi. With an optional Spotify link it adds Spotify Connect control, your playlists and Liked Songs, catalog search, and voice search through Groq. After setup the CoreS3 runs on its own, with no computer attached.
 
+| Now playing | Volume popover | Spotify view |
+| --- | --- | --- |
+| <img src="docs/screenshots/home.png" width="260" alt="Fullscreen artwork player with title, artist, progress and playback controls"> | <img src="docs/screenshots/volume.png" width="260" alt="Volume popover open below the top bar"> | <img src="docs/screenshots/spotify.png" width="260" alt="Spotify Playing page with cover, output name and volume"> |
+| **Search keyboard** | **Search results** | **Settings** |
+| <img src="docs/screenshots/keyboard.png" width="260" alt="On-screen keyboard with a search query and microphone button"> | <img src="docs/screenshots/search.png" width="260" alt="Spotify catalog search results"> | <img src="docs/screenshots/settings.png" width="260" alt="Brightness settings"> |
+
+Screenshots are captured from the device at 2× scale. Album art and track names belong to their respective owners.
+
 ## What you need
 
 - An [M5Stack CoreS3](https://docs.m5stack.com/en/core/CoreS3) and a USB-C data cable.
