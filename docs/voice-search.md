@@ -1,0 +1,33 @@
+# Voice and catalog search
+
+Research checked December 7, 2026. This is a proposed design. Speech recognition quality and latency still need a live test on the CoreS3.
+
+## Speech provider
+
+Start with Groq's `whisper-large-v3-turbo` on its Free plan. It supports multilingual transcription and short WAV uploads over HTTPS. Both Turbo and `whisper-large-v3` currently list 20 requests per minute, 2,000 per day, 7,200 audio seconds per hour, and 28,800 audio seconds per day. Use the full model as a comparison if Turbo struggles with artist and track names. The published minimum billable duration is 10 seconds on paid usage. Check the account's limits before deploying. [Transcription API](https://console.groq.com/docs/speech-to-text) · [Free plan limits](https://console.groq.com/docs/rate-limits) · [Billing FAQ](https://console.groq.com/docs/billing-faqs)
+
+| Provider | Free access | Fit for Media Deck |
+| --- | --- | --- |
+| Groq Whisper | Recurring Free plan quota | First choice. A direct multipart WAV request can return plain text or JSON. [Groq transcription](https://console.groq.com/docs/speech-to-text) |
+| Cloudflare Workers AI Whisper Turbo | 10,000 Neurons per day on Workers Free | Recurring-free fallback. The REST model accepts Base64 audio, which increases the upload size. [Pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) · [Model](https://developers.cloudflare.com/workers-ai/models/whisper-large-v3-turbo/) |
+| Deepgram | $200 in starter credit, then usage-based pricing | Useful for a transcription comparison. [Pricing](https://deepgram.com/pricing) |
+
+The CoreS3 has dual microphones and can capture the audio locally. Espressif MultiNet can recognize a configured set of commands offline. Free-form song and artist names are a better fit for hosted transcription on this hardware. [CoreS3 hardware](https://docs.m5stack.com/en/core/CoreS3) · [Espressif MultiNet](https://docs.espressif.com/projects/esp-sr/en/latest/esp32s3/speech_command_recognition/README.html)
+
+## Firmware flow
+
+1. Enable the microphone when the user presses the mic button. Show recording feedback and stop on release or after six seconds. Keep 16 kHz, 16-bit mono PCM in PSRAM. Six seconds uses 192,000 bytes plus the WAV header.
+2. Upload only the captured clip directly to the transcription service over TLS. Provision a separate provider key via USB and keep it in device preferences. Keep the key and audio out of logs and Git. Free the recording buffer after the request. Groq offers an account-level Zero Data Retention setting for transcription. [Groq data controls](https://console.groq.com/docs/your-data)
+3. Keep recording and upload off the display and playback workers. Return the transcript as an editable query. Offer retry and typed search when there is no speech, an uncertain result, a network error, or a quota limit. Ask Spotify only after a submitted query, and start playback only when the user chooses a result.
+
+## Search on the 320 × 240 display
+
+- Add a Search entry point to Spotify. Keep a wide query field with a separate 44 px microphone target and status for recording, searching, and no results.
+- Use **All**, **Songs**, **Artists**, **Albums**, and **Playlists**. Show a short mixed results list in **All** and four large rows per page in each filtered view. Use a thumbnail, title, and one line of context such as artist or playlist owner.
+- Fetch Spotify `GET /v1/search` with `track,artist,album,playlist` and `limit=1` for the first mixed page. Fetch the selected type with `limit=4` and its own offset for filtered pages. Preserve the query across filters and keep the result fields needed for display and playback. The API caps each type at 10 results per request and supports pagination. [Spotify Search](https://developer.spotify.com/documentation/web-api/reference/search)
+- Reuse Media Deck's existing Spotify session and output selection. Play a selected song URI directly, or use an album, artist, or playlist URI as the playback context. Artist details can show releases from the artist albums endpoint. Development Mode has no artist top-tracks endpoint and exposes playlist items only for playlists the user owns or collaborates on. Other playlists can still be shown from search and offered as a playable context where Spotify permits it. [Playback API](https://developer.spotify.com/documentation/web-api/reference/start-a-users-playback) · [Artist albums](https://developer.spotify.com/documentation/web-api/reference/get-an-artists-albums) · [Development Mode restrictions](https://developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide)
+
+## First implementation milestones
+
+1. Build text search and verify results, pagination, and playback routing on the CoreS3.
+2. Add push-to-talk and compare Turbo with full Whisper on real CoreS3 clips. Measure time from release to results and how often the intended item appears in the first four results. Include short titles, unusual names, relevant languages, silence, and background audio from the JBL.

@@ -8,6 +8,7 @@ Media Deck is the standalone firmware for the M5Stack CoreS3. It runs discovery,
 - `MediaDeck/Network.cpp` discovers and polls LAN receivers. `CastLan.cpp` and `Upnp.cpp` handle their protocols.
 - `MediaDeck/Spotify.cpp` handles Spotify authorization, playback state, Connect outputs, and library commands. `Lan.cpp` owns the HTTP transport and `LocalArt.cpp` owns the shared artwork cache.
 - `scripts/firmware` builds and flashes the normal or diagnostic firmware. `scripts/provision-media.py` and `scripts/authorize-spotify.py` configure Wi-Fi and link Spotify over USB.
+- [Voice and catalog search research](docs/voice-search.md) records the proposed design and provider tradeoffs. Recheck quotas and API restrictions when implementing it.
 
 ## Behavior to preserve
 
