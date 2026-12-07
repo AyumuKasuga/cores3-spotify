@@ -13,6 +13,7 @@ Media Deck is the standalone firmware for the M5Stack CoreS3. It runs discovery,
 - `MediaDeck/Voice.cpp` captures and transcribes on its own task. Start capture only on the mic tap and stop it on send, cancel, or the 10-second limit. Send the clip only to Groq.
 - `MediaDeck/Updater.cpp` checks GitHub releases and installs signed firmware over Wi-Fi; `UpdateView.cpp` is its Settings panel. `Release.cpp` (release JSON and version comparison) is host-tested like the parsers.
 - `scripts/firmware` builds and flashes the normal or diagnostic firmware. It writes the ignored `MediaDeck/BuildInfo.h` with the version (`git describe`, or `MEDIADECK_VERSION`) and the update repository (the `origin` GitHub remote, or `MEDIADECK_UPDATE_REPO`). USB helpers in `scripts/` configure Wi-Fi, link Spotify, and provision a separate Groq key.
+- `.github/workflows/ci.yml` runs `scripts/test` and builds both targets. `release.yml` publishes signed releases from `v*` tags using the `MEDIADECK_SIGNING_KEY` secret; both install the toolchain through `.github/actions/toolchain`, so change versions there and in the README together.
 - [Voice and catalog search notes](docs/voice-search.md) record the design, provider tradeoffs, and hardware checks. Recheck quotas and API restrictions when changing providers or endpoints.
 
 ## Behavior to preserve

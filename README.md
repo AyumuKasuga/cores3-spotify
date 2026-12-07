@@ -96,15 +96,31 @@ Create the signing key once. It's written outside the repository, to `~/.config/
 scripts/update-key create
 ```
 
-To publish a release by hand, build with the release tag as the version, sign the image, and attach both files to a GitHub release named after the tag:
+To publish a release, add the private key to the GitHub repository as an Actions secret named `MEDIADECK_SIGNING_KEY` (the whole PEM file, under **Settings > Secrets and variables > Actions**), then push a version tag:
 
 ```sh
-MEDIADECK_VERSION=v1.2.0 scripts/firmware build
-cp .build/media-qspi/MediaDeck.ino.bin media-deck.bin
-scripts/update-key sign media-deck.bin
+git tag v1.2.0
+git push origin v1.2.0
 ```
 
+The release workflow runs the host tests, builds the firmware with the tag as its version, signs it, and publishes a release with three files:
+
+- `media-deck.bin` and `media-deck.bin.sig`: the update that CoreS3 devices download.
+- `media-deck-full.bin`: a complete flash image for installing without a build (see [Install a release](#install-a-release)).
+
+Signing fails, and nothing is published, if the secret doesn't match `MediaDeck/UpdateKey.h`. To sign by hand instead, build with `MEDIADECK_VERSION=v1.2.0 scripts/firmware build`, copy `.build/media-qspi/MediaDeck.ino.bin` to `media-deck.bin`, run `scripts/update-key sign media-deck.bin`, and attach both files to a release named after the tag.
+
 Drafts and prereleases are ignored. Versions compare by their numbers, so a device on `v1.2.0` installs `v1.10.0`.
+
+### Install a release
+
+To install without the toolchain, download `media-deck-full.bin` from the [latest release](../../releases/latest) and write it with [esptool](https://docs.espressif.com/projects/esptool/en/latest/esp32s3/):
+
+```sh
+esptool --chip esp32s3 --port /dev/cu.usbmodem101 write_flash 0x0 media-deck-full.bin
+```
+
+The full image replaces the whole flash, including saved Wi-Fi networks and the Spotify link. Then continue from step 5 of the [quick start](#quick-start). Later releases install over Wi-Fi.
 
 ## Receiver support
 
@@ -129,6 +145,8 @@ Run the host-side tests after changing parsing code. They compile the XML, URL, 
 ```sh
 scripts/test
 ```
+
+GitHub Actions runs the host tests and builds both firmware targets for every push to `main` and every pull request (`.github/workflows/ci.yml`).
 
 Both builds answer `HELLO`, `STATUS`, and `STATE` over USB at 115200 baud. `STATE` includes free internal RAM, which TLS connections use heavily, and the running firmware slot.
 

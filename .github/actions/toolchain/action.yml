@@ -1,0 +1,27 @@
+name: Firmware toolchain
+description: Installs arduino-cli, the ESP32 core, and the libraries at the versions in README.md.
+runs:
+  using: composite
+  steps:
+    - uses: arduino/setup-arduino-cli@v2
+    - uses: actions/cache@v4
+      with:
+        path: ~/.arduino15
+        key: arduino-esp32-3.3.5-${{ runner.os }}
+    - name: Install the ESP32 core
+      shell: bash
+      run: |
+        arduino-cli core install esp32:esp32@3.3.5 \
+          --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+    - name: Add the libraries
+      shell: bash
+      run: |
+        mkdir -p .build/libraries "$RUNNER_TEMP/libraries"
+        fetch() {
+          curl -fsSL "$2" -o "$RUNNER_TEMP/libraries/$1.zip"
+          unzip -q "$RUNNER_TEMP/libraries/$1.zip" -d "$RUNNER_TEMP/libraries/$1"
+          mv "$RUNNER_TEMP/libraries/$1"/* ".build/libraries/$1"
+        }
+        fetch M5Unified https://github.com/m5stack/M5Unified/archive/refs/tags/0.2.11.zip
+        fetch M5GFX https://github.com/m5stack/M5GFX/archive/refs/tags/0.2.18.zip
+        fetch ArduinoJson https://github.com/bblanchon/ArduinoJson/archive/refs/tags/v7.4.2.zip

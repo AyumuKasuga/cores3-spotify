@@ -1,0 +1,45 @@
+name: Release
+
+# Pushing a tag such as v1.2.0 builds the firmware, signs it, and publishes a GitHub release
+# that CoreS3 devices offer under Settings > Software.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the tag
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+(\.[0-9]+)*$ ]] || { echo "Tags must look like v1.2.0"; exit 1; }
+      - uses: ./.github/actions/toolchain
+      - name: Host tests
+        run: scripts/test
+      - name: Build
+        env:
+          MEDIADECK_VERSION: ${{ github.ref_name }}
+          MEDIADECK_UPDATE_REPO: ${{ github.repository }}
+        run: scripts/firmware build
+      - name: Sign
+        env:
+          SIGNING_KEY: ${{ secrets.MEDIADECK_SIGNING_KEY }}
+        run: |
+          [[ -n "$SIGNING_KEY" ]] || { echo "Add the MEDIADECK_SIGNING_KEY secret first (see README.md)"; exit 1; }
+          export MEDIADECK_SIGNING_KEY="$RUNNER_TEMP/signing-key.pem"
+          (umask 077 && printf '%s\n' "$SIGNING_KEY" > "$MEDIADECK_SIGNING_KEY")
+          mkdir dist
+          cp .build/media-qspi/MediaDeck.ino.bin dist/media-deck.bin
+          cp .build/media-qspi/MediaDeck.ino.merged.bin dist/media-deck-full.bin
+          scripts/update-key sign dist/media-deck.bin
+          rm "$MEDIADECK_SIGNING_KEY"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes \
+            --title "Media Deck $GITHUB_REF_NAME"

@@ -38,7 +38,12 @@ case "${1:-}" in
   sign)
     file="${2:?Usage: scripts/update-key sign FILE}"
     openssl dgst -sha256 -sign "$key" -out "$file.sig" "$file"
-    openssl dgst -sha256 -verify <(openssl ec -in "$key" -pubout 2>/dev/null) -signature "$file.sig" "$file" >/dev/null
+    # Check against the public key built into the firmware, so a mismatched key fails here, not on devices.
+    if ! openssl dgst -sha256 -verify <(sed -n 's/^    "\(.*\)\\n"$/\1/p' "$header") -signature "$file.sig" "$file" >/dev/null 2>&1; then
+      rm -f "$file.sig"
+      printf 'This key does not match MediaDeck/UpdateKey.h. Devices would reject the update.\n' >&2
+      exit 1
+    fi
     printf 'Signed %s\n' "$file"
     ;;
   *)

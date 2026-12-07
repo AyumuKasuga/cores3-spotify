@@ -1,0 +1,22 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/toolchain
+      - name: Host tests
+        run: scripts/test
+      - name: Build the normal firmware
+        run: scripts/firmware build
+      - name: Build the diagnostics firmware
+        run: scripts/firmware build media-diagnostics
