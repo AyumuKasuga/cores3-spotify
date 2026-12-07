@@ -6,40 +6,12 @@
 namespace {
 constexpr char Transport[] = "urn:schemas-upnp-org:service:AVTransport:";
 constexpr char Rendering[] = "urn:schemas-upnp-org:service:RenderingControl:";
-const char* normalized(const String& state) {
-  if (state == "PLAYING") return "playing";
-  if (state == "PAUSED_PLAYBACK") return "paused";
-  if (state == "TRANSITIONING") return "buffering";
-  return "idle";
-}
-
 String soapTime(int seconds) {
   char result[24];
   snprintf(result, sizeof(result), "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60);
   return result;
 }
 
-String sourceName(String uri) {
-  uri.toLowerCase();
-  if (uri.startsWith("spotify")) return "Spotify Connect";
-  if (uri.startsWith("airplay")) return "AirPlay";
-  if (uri.startsWith("bluetooth")) return "Bluetooth";
-  if (uri.startsWith("chromecast")) return "Google Cast";
-  return "UPnP / DLNA";
-}
-
-bool hasAction(const String& list, const char* action) {
-  int from = 0;
-  while (from < int(list.length())) {
-    int end = list.indexOf(',', from);
-    if (end < 0) end = list.length();
-    String value = list.substring(from, end);
-    value.trim();
-    if (value.equalsIgnoreCase(action)) return true;
-    from = end + 1;
-  }
-  return false;
-}
 }
 
 void Upnp::discover(const Service& service) {
@@ -167,7 +139,7 @@ void Upnp::poll() {
   next.kind = "upnp";
   const String state = xmlValue(transport, "CurrentTransportState");
   if (state.isEmpty()) return;
-  next.state = normalized(state);
+  next.state = upnpState(state);
   if (next.state == "idle" && media.player.active() && !idleSamples++) return;
   if (next.state != "idle") idleSamples = 0;
   const uint32_t now = millis();
@@ -178,7 +150,7 @@ void Upnp::poll() {
     if (position.isEmpty()) soap(transportUrl, transportType, "GetPositionInfo", position);
     if (position.isEmpty() && media.available() && media.player.active()) return;
     const String metadata = xmlDecode(xmlValue(position, "TrackMetaData"));
-    next.source = sourceName(xmlDecode(xmlValue(position, "TrackURI")));
+    next.source = upnpSource(xmlDecode(xmlValue(position, "TrackURI")));
     next.title = xmlDecode(xmlValue(metadata, "title"));
     next.detail = xmlDecode(xmlValue(metadata, "artist"));
     if (next.detail.isEmpty()) next.detail = xmlDecode(xmlValue(metadata, "creator"));

@@ -8,6 +8,7 @@ Media Deck is the standalone firmware for the M5Stack CoreS3. It runs discovery,
   Each screen draws in its own file: `PlayerView.cpp` (main screen and top bar), `SpotifyView.cpp`, `SearchView.cpp`, and `SettingsView.cpp`.
   `Ui.h` declares the shared display state, and `UiKit.cpp` holds the canvas, fonts, and drawing primitives.
 - `MediaDeck/Network.cpp` discovers and polls LAN receivers. `CastLan.cpp` and `Upnp.cpp` handle their protocols.
+- `Markup.cpp` (XML, URL, and UPnP text) and `SpotifyParse.cpp` (Spotify responses and failure reasons) hold pure parsing code. Keep them free of networking, FreeRTOS, and `millis()` so `scripts/test` can compile them on a computer against the `String` stand-in in `tests/host/`.
 - `MediaDeck/Spotify.cpp` handles Spotify authorization, playback state, Connect outputs, and library commands. `Lan.cpp` owns the HTTP transport, including the Spotify task's single keep-alive TLS connection, and `LocalArt.cpp` owns the shared artwork cache.
 - `MediaDeck/Voice.cpp` captures and transcribes on its own task. Start capture only on the mic tap and stop it on send, cancel, or the 10-second limit. Send the clip only to Groq.
 - `scripts/firmware` builds and flashes the normal or diagnostic firmware. USB helpers in `scripts/` configure Wi-Fi, link Spotify, and provision a separate Groq key.
@@ -27,7 +28,7 @@ Media Deck is the standalone firmware for the M5Stack CoreS3. It runs discovery,
 
 ## Verification and Git
 
-1. Use the build commands and dependency versions in [README.md](README.md). Run `scripts/firmware build` for firmware changes and verify affected behavior on the CoreS3 when available. Record what you verified and what remains untested.
+1. Use the build commands and dependency versions in [README.md](README.md). Run `scripts/test` and `scripts/firmware build` for firmware changes, and add host tests when you change parsing and verify affected behavior on the CoreS3 when available. Record what you verified and what remains untested.
 2. Update the README when setup or user-facing behavior changes. Update this guide when architecture, invariants, verification, or maintenance conventions change.
 3. Make a local Git commit as soon as a feature works or a milestone is verified. Stage only changes for that milestone, check `git diff --cached --check`, and use a descriptive commit subject. A task may produce several milestone commits. Leave unrelated user changes unstaged and keep earlier commits intact.
 4. Confirm the commit and report its short hash. Push or publish only when the user asks.

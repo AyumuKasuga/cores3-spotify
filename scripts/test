@@ -1,0 +1,18 @@
+#!/bin/bash
+# Builds and runs the host-side tests for the firmware's parsing code.
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+json="${ARDUINOJSON_SRC:-$root/.build/libraries/ArduinoJson/src}"
+if [[ ! -f "$json/ArduinoJson.h" ]]; then
+  printf 'ArduinoJson not found in %s. Set ARDUINOJSON_SRC or add the library as the README describes.\n' "$json" >&2
+  exit 2
+fi
+out="$root/.build/host-tests"
+mkdir -p "$out"
+"${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -O1 -g \
+  -DARDUINOJSON_ENABLE_ARDUINO_STRING=1 \
+  -I "$root/tests/host" -I "$root/tests" -I "$root/MediaDeck" -I "$json" \
+  "$root"/tests/*.cpp "$root/MediaDeck/Markup.cpp" "$root/MediaDeck/SpotifyParse.cpp" \
+  -o "$out/tests"
+"$out/tests"

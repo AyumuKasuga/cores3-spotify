@@ -4,6 +4,7 @@
 #include <IPAddress.h>
 #include <Stream.h>
 #include "Deck.h"
+#include "Markup.h"
 
 enum class Protocol { Upnp, Cast };
 
@@ -20,11 +21,6 @@ struct Media {
   bool available() const { return updated && millis() - updated < 11000; }
 };
 
-String xmlValue(const String& xml, const char* field, int from = 0, int* end = nullptr);
-String xmlDecode(String text);
-String httpOrigin(const String& url);
-String resolveUrl(const String& base, const String& path);
-int timeSeconds(const String& value);
 bool localUrl(const String& url, const IPAddress& address);
 bool httpRead(const String& url, const String& body, const String& action, Stream& sink,
               size_t maximum, int timeout, int* status = nullptr);

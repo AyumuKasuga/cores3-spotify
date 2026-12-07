@@ -84,6 +84,12 @@ scripts/firmware build media-diagnostics
 scripts/firmware flash /dev/cu.usbmodem101 media-diagnostics
 ```
 
+Run the host-side tests after changing parsing code. They compile the XML, URL, and Spotify response parsers with your computer's C++ compiler, so no CoreS3 is needed.
+
+```sh
+scripts/test
+```
+
 Both builds answer `HELLO`, `STATUS`, and `STATE` over USB at 115200 baud. `STATE` includes free internal RAM, which TLS connections use heavily.
 
 The display uses antialiased Atkinson Hyperlegible glyphs and smooth control outlines. See the [font license](MediaDeck/fonts/OFL.txt).

@@ -1,4 +1,5 @@
 #include "Spotify.h"
+#include "SpotifyParse.h"
 #include "Lan.h"
 #include "LocalArt.h"
 
@@ -47,62 +48,6 @@ std::atomic<bool> sleepingDisplay{false};
 std::atomic<SpotifyOutputs> outputs{SpotifyOutputs::Unknown};
 
 bool successful(int status) { return status >= 200 && status < 300; }
-
-String encode(const String& value) {
-  static constexpr char hex[] = "0123456789ABCDEF";
-  String output;
-  for (const unsigned char byte : value) {
-    if (isalnum(byte) || byte == '-' || byte == '_' || byte == '.' || byte == '~') output += char(byte);
-    else {
-      output += '%';
-      output += hex[byte >> 4];
-      output += hex[byte & 15];
-    }
-  }
-  return output;
-}
-
-bool validUri(const String& uri, const char* type) {
-  const String prefix = String("spotify:") + type + ":";
-  if (!uri.startsWith(prefix) || uri.length() != prefix.length() + 22) return false;
-  for (size_t i = prefix.length(); i < uri.length(); ++i) if (!isalnum(uint8_t(uri[i]))) return false;
-  return true;
-}
-
-String searchWords(const String& value) {
-  String words;
-  for (const unsigned char ch : value) {
-    if (ch >= 128 || isalnum(ch)) words += char(ch >= 128 ? ch : tolower(ch));
-    else if (!words.isEmpty() && !words.endsWith(" ")) words += ' ';
-  }
-  words.trim();
-  return words;
-}
-
-int searchScore(const SpotifyItem& item, const String& query) {
-  const String name = searchWords(item.name);
-  const String combined = name + " " + searchWords(item.subtitle);
-  if (name == query) return 100;
-  if (combined == query) return 95;
-  if (name.startsWith(query + " ")) return 80;
-  if (combined.indexOf(query) >= 0) return 65;
-  int score = 0;
-  for (unsigned start = 0; start < query.length();) {
-    const int space = query.indexOf(' ', start);
-    const unsigned end = space < 0 ? query.length() : unsigned(space);
-    const String word = query.substring(start, end);
-    if (name.indexOf(word) >= 0) score += 3;
-    else if (combined.indexOf(word) >= 0) ++score;
-    start = end + 1;
-  }
-  return std::min(score, 60);
-}
-
-bool validClientId(const String& value) {
-  if (value.length() != 32) return false;
-  for (char c : value) if (!isxdigit(uint8_t(c))) return false;
-  return true;
-}
 
 struct Account {
   String id, refresh;
@@ -220,8 +165,8 @@ bool Spotify::token() {
     view.status = SpotifyStatus::Loading;
     return false;
   }
-  const String form = "grant_type=refresh_token&client_id=" + encode(account.id) +
-                      "&refresh_token=" + encode(account.refresh);
+  const String form = "grant_type=refresh_token&client_id=" + spotifyEncode(account.id) +
+                      "&refresh_token=" + spotifyEncode(account.refresh);
   String body;
   int retry;
   const int status = httpsText(TokenUrl, "POST", form, "application/x-www-form-urlencoded", "", body, retry);
@@ -309,25 +254,13 @@ int Spotify::api(const char* method, const String& path, const String& payload, 
 bool Spotify::discoverDevices() {
   JsonDocument devices;
   const int status = api("GET", "/me/player/devices", "", devices);
-  const auto entries = devices["devices"].as<JsonArrayConst>();
-  if (status != 200 || entries.isNull()) {
+  if (status != 200 || !parseDevices(devices.as<JsonVariantConst>(), view.devices)) {
     outputs.store(SpotifyOutputs::Unknown);
     nextDevices = view.retryAt ? view.retryAt : millis() + 8000;
     return false;
   }
-  view.devices.clear();
-  for (JsonVariantConst device : entries) {
-    const String id = device["id"] | "";
-    if (id.isEmpty() || (device["is_restricted"] | true)) continue;
-    view.devices.push_back({id, device["name"] | "Spotify device", device["type"] | "",
-                            device["is_active"] | false});
-  }
   outputs.store(view.devices.empty() ? SpotifyOutputs::Empty : SpotifyOutputs::Available);
   nextDevices = millis() + 12000;
-  std::sort(view.devices.begin(), view.devices.end(), [](const auto& a, const auto& b) {
-    const int comparison = a.name.compareTo(b.name);
-    return comparison ? comparison < 0 : a.id.compareTo(b.id) < 0;
-  });
   if (view.page == SpotifyPage::Devices) {
     const int lastPage = view.devices.empty() ? 0 : (int(view.devices.size()) - 1) / ItemsPerPage * ItemsPerPage;
     view.offset = std::clamp(view.offset, 0, lastPage);
@@ -360,10 +293,8 @@ void Spotify::nowPlaying() {
   JsonDocument data;
   const int status = api("GET", "/me/player?additional_types=episode&market=from_token", "", data);
   if (status != 200 && status != 204) return;
-  const JsonVariantConst device = data["device"];
-  const String name = device["name"] | "";
-  const String id = device["id"] | "";
-  if (id.isEmpty() || !(device["is_active"] | false)) {
+  SpotifyPlayback now;
+  if (!parsePlayback(data.as<JsonVariantConst>(), now)) {
     view.player = {};
     view.sampled = millis();
     view.spotifyLink = view.trackUri = "";
@@ -372,64 +303,35 @@ void Spotify::nowPlaying() {
     view.status = SpotifyStatus::Ready;
     return;
   }
-  const auto item = data["item"];
-  const String uri = item["uri"] | "";
-  const bool changed = uri != view.trackUri || id != view.player.id ||
-                       String(item["name"] | "") != view.player.title;
+  const String uri = now.uri;
+  Player& player = now.player;
+  const bool changed = uri != view.trackUri || player.id != view.player.id || player.title != view.player.title;
   const uint32_t sampled = millis();
-  Player player;
-  player.id = id;
-  player.name = name;
-  player.kind = "spotify";
-  player.source = "Spotify";
-  player.title = item["name"] | "";
-  player.detail = item["artists"][0]["name"] | (item["show"]["name"] | "");
-  player.state = (data["is_playing"] | false) ? "playing" : "paused";
-  const long duration = item["duration_ms"] | -1L;
-  const long progress = data["progress_ms"] | -1L;
-  if (duration > 0) player.duration = duration / 1000;
-  else if (!changed) player.duration = view.player.duration;
+  if (player.duration <= 0 && !changed) player.duration = view.player.duration;
   if (changed) positionAt = 0;
-  if (progress >= 0 && (duration <= 0 || progress <= duration)) {
-    player.position = progress / 1000;
+  if (now.progressValid) {
     positionAt = sampled;
   } else if (!uri.isEmpty() && positionAt && sampled - positionAt < 12000 && view.player.position >= 0) {
     const bool continuous = player.state == "playing" && view.player.state == "playing";
     player.position = view.player.position + (continuous ? (sampled - view.sampled) / 1000 : 0);
     player.positionEstimated = true;
   }
-  player.volume = device["volume_percent"] | -1;
-  const JsonVariantConst rawActions = data["actions"];
-  const JsonVariantConst actions = rawActions["disallows"].is<JsonObjectConst>() ? rawActions["disallows"] : rawActions;
-  if (!(device["is_restricted"] | true)) {
-    if (player.state == "playing" && !(actions["pausing"] | false)) player.controls |= Pause;
-    if (player.state == "paused" && !(actions["resuming"] | false)) player.controls |= Play;
-    if (!(actions["skipping_prev"] | false)) player.controls |= Previous;
-    if (!(actions["skipping_next"] | false)) player.controls |= Next;
-    if (player.duration > 0 && player.position >= 0 && !(actions["seeking"] | false)) player.controls |= Seek;
-    if (player.volume >= 0 && (device["supports_volume"] | false)) player.controls |= Volume;
-  }
-  if (validUri(uri, "track")) player.controls |= Like;
-  // Episodes carry their own images instead of an album.
-  const JsonVariantConst albumImages = item["album"]["images"];
-  const JsonVariantConst images = albumImages.is<JsonArrayConst>() ? albumImages : JsonVariantConst(item["images"]);
-  const String artUrl = images[1]["url"] | (images[0]["url"] | "");
-  if (!artUrl.isEmpty()) {
-    player.artKey = artUrl;
-    if (view.player.artKey == artUrl) player.art = view.player.art;
-    if (active && !player.art) player.art = artworkFor(artUrl);
+  if (now.canSeek && player.duration > 0 && player.position >= 0) player.controls |= Seek;
+  if (!now.artUrl.isEmpty()) {
+    if (view.player.artKey == now.artUrl) player.art = view.player.art;
+    if (active && !player.art) player.art = artworkFor(now.artUrl);
   }
   view.player = std::move(player);
   view.sampled = sampled;
   view.status = SpotifyStatus::Ready;
-  view.spotifyLink = item["external_urls"]["spotify"] | "";
+  view.spotifyLink = now.link;
   if (changed) {
     view.trackUri = uri;
     view.savedKnown = false;
     savedRetry = 0;
     publish(view);
   }
-  if ((!savedRetry || int32_t(sampled - savedRetry) >= 0) && validUri(uri, "track")) {
+  if ((!savedRetry || int32_t(sampled - savedRetry) >= 0) && spotifyUri(uri, "track")) {
     // The Library group is rate-limited separately, so recheck sparingly after the track change.
     savedRetry = sampled + 120000;
     if (readSaved(uri, view.saved)) view.savedKnown = true;
@@ -449,13 +351,7 @@ void Spotify::library() {
                       "?limit=" + String(ItemsPerPage) + "&offset=" + String(view.offset);
   if (api("GET", path, "", data) != 200) return;
   view.items.clear();
-  for (JsonVariantConst entry : data["items"].as<JsonArrayConst>()) {
-    const JsonVariantConst item = playlists ? entry : entry["track"];
-    const String uri = item["uri"] | "";
-    if (!validUri(uri, playlists ? "playlist" : "track")) continue;
-    view.items.push_back({item["name"] | "", item["artists"][0]["name"] | "", uri, "", ""});
-  }
-  view.more = !data["next"].isNull();
+  view.more = parseLibrary(data.as<JsonVariantConst>(), playlists, view.items);
   view.status = SpotifyStatus::Ready;
 }
 
@@ -463,7 +359,7 @@ void Spotify::search(bool more) {
   if (view.page != SpotifyPage::Search || query.isEmpty() || (more && !view.more)) return;
   view.searching = true;
   publish(view);
-  const String parameters = "/search?q=" + encode(query) + "&limit=" + String(ItemsPerPage) +
+  const String parameters = "/search?q=" + spotifyEncode(query) + "&limit=" + String(ItemsPerPage) +
                             "&offset=" + String(view.offset);
   // Search rejects market=from_token without the user-read-private scope, which linking doesn't request.
   JsonDocument data;
@@ -472,35 +368,8 @@ void Spotify::search(bool more) {
   view.searchStatus = status;
 #endif
   if (status == 200) {
-    std::vector<std::pair<int, SpotifyItem>> results;
-    const String words = searchWords(query);
-    bool next = false;
-    for (const char* type : {"track", "album", "artist", "playlist"}) {
-      const String group = String(type) + "s";
-      const auto page = data[group].as<JsonObjectConst>();
-      next |= !page["next"].isNull();
-      for (JsonVariantConst item : page["items"].as<JsonArrayConst>()) {
-        const String uri = item["uri"] | "";
-        const String name = item["name"] | "";
-        if (name.isEmpty() || !validUri(uri, type)) continue;
-        if (std::any_of(view.items.begin(), view.items.end(),
-                        [&](const auto& earlier) { return earlier.uri == uri; })) continue;
-        const bool track = !strcmp(type, "track");
-        const auto images = (track ? item["album"]["images"] : item["images"]).as<JsonArrayConst>();
-        String thumb;
-        for (auto image : images) thumb = image["url"] | thumb;
-        SpotifyItem result{name, item["artists"][0]["name"] | (item["owner"]["display_name"] | ""),
-                           uri, type, thumb};
-        results.emplace_back(searchScore(result, words), std::move(result));
-      }
-    }
-    std::stable_sort(results.begin(), results.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
-    for (auto& result : results) {
-      if (view.items.size() >= SearchLimit) break;
-      view.items.push_back(std::move(result.second));
-    }
+    view.more = parseSearch(data.as<JsonVariantConst>(), searchWords(query), view.items, SearchLimit);
     view.offset += ItemsPerPage;
-    view.more = next && view.items.size() < SearchLimit;
     view.status = SpotifyStatus::Ready;
   } else if (view.status == SpotifyStatus::Ready) {
     view.status = SpotifyStatus::Offline;
@@ -510,8 +379,8 @@ void Spotify::search(bool more) {
 }
 
 bool Spotify::playItem(const String& uri) {
-  const bool context = validUri(uri, "playlist") || validUri(uri, "album") || validUri(uri, "artist");
-  if (!(context || validUri(uri, "track")) || !discoverDevices()) return false;
+  const bool context = spotifyUri(uri, "playlist") || spotifyUri(uri, "album") || spotifyUri(uri, "artist");
+  if (!(context || spotifyUri(uri, "track")) || !discoverDevices()) return false;
   auto target = std::find_if(view.devices.begin(), view.devices.end(), [&](const auto& device) {
     return view.selectedDevice.isEmpty() ? device.active : device.id == view.selectedDevice;
   });
@@ -530,13 +399,13 @@ bool Spotify::playItem(const String& uri) {
     bool starting = false;
     for (const auto& item : view.items) {
       if (item.uri == uri) starting = true;
-      if (starting && validUri(item.uri, "track")) tracks.add(item.uri);
+      if (starting && spotifyUri(item.uri, "track")) tracks.add(item.uri);
     }
     if (!tracks.size()) tracks.add(uri);
   }
   String payload;
   serializeJson(args, payload);
-  if (!successful(api("PUT", "/me/player/play?device_id=" + encode(target->id), payload, response))) return false;
+  if (!successful(api("PUT", "/me/player/play?device_id=" + spotifyEncode(target->id), payload, response))) return false;
   view.page = SpotifyPage::NowPlaying;
   view.player = {};
   view.status = SpotifyStatus::Ready;
@@ -545,7 +414,7 @@ bool Spotify::playItem(const String& uri) {
 
 bool Spotify::readSaved(const String& uri, bool& saved) {
   JsonDocument response;
-  if (api("GET", "/me/library/contains?uris=" + encode(uri), "", response) != 200 || !response[0].is<bool>()) {
+  if (api("GET", "/me/library/contains?uris=" + spotifyEncode(uri), "", response) != 200 || !response[0].is<bool>()) {
     return false;
   }
   saved = response[0].as<bool>();
@@ -553,7 +422,7 @@ bool Spotify::readSaved(const String& uri, bool& saved) {
 }
 
 SpotifyResult Spotify::toggleTrack(const String& uri) {
-  if (!validUri(uri, "track")) return SpotifyResult::Failed;
+  if (!spotifyUri(uri, "track")) return SpotifyResult::Failed;
   const bool current = uri == view.trackUri;
   const auto statusBefore = view.status;
   bool saved = view.saved;
@@ -562,7 +431,7 @@ SpotifyResult Spotify::toggleTrack(const String& uri) {
     return SpotifyResult::Failed;
   }
   JsonDocument response;
-  const int status = api(saved ? "DELETE" : "PUT", "/me/library?uris=" + encode(uri), "", response);
+  const int status = api(saved ? "DELETE" : "PUT", "/me/library?uris=" + spotifyEncode(uri), "", response);
   view.status = statusBefore;
   if (!successful(status)) return SpotifyResult::Failed;
   if (current) {
@@ -579,7 +448,7 @@ bool Spotify::control(const String& playerId, Control action, int value) {
 #endif
   if (view.player.id.isEmpty() || view.player.id != playerId || !(view.player.controls & action)) return false;
   JsonDocument response;
-  const String target = "?device_id=" + encode(view.player.id);
+  const String target = "?device_id=" + spotifyEncode(view.player.id);
   String path;
   const char* method = "PUT";
   switch (action) {
