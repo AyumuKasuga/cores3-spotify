@@ -24,7 +24,7 @@ Media Deck is the standalone firmware for the M5Stack CoreS3. It runs discovery,
 - TLS sessions use about 40 KB of internal RAM each. Keep at most 2 Cast connections, and release the Spotify connection when idle or while the screen sleeps. `STATE` reports internal heap figures for checking this on the device.
 - No-output standby requires successful confirmation of no Spotify outputs and no local receiver. Discovery stays active while the screen sleeps. Wake restores the saved brightness.
 - After 60 minutes without playback or touch, idle standby stays asleep until a touch, with or without Wi-Fi or an output. Keep this timer separate from the automatic wake used when an output returns. While asleep, the network task skips artwork and polls UPnP every 5 seconds.
-- The normal build supports USB `HELLO`, `STATUS`, and `STATE`. Use the `media-diagnostics` target for `FRAME`, `TAP`, `SWIPE`, and vertical search `DRAG`. Leave the normal build installed after device testing.
+- The normal build supports USB `HELLO`, `STATUS`, and `STATE`. Use the `media-diagnostics` target for `FRAME`, `TAP`, `SWIPE`, vertical search `DRAG`, `HOLD dx` (freeze a horizontal drag for `FRAME`), and `DEMO n` (add up to 3 placeholder receivers). Leave the normal build installed after device testing.
 - Wi-Fi credentials live in the ignored `.env`. Spotify refresh tokens live in the CoreS3 preferences. Keep credentials, generated builds, diagnostics, and logs out of Git.
 
 ## Verification and Git

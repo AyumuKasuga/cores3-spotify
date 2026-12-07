@@ -26,6 +26,10 @@ PlaybackStandby standby;
 bool displayAsleep = false, wakingTouch = false;
 SpotifyOutputs lastOutputs = SpotifyOutputs::Unknown;
 bool searchDragging = false, searchDragged = false;
+// A horizontal drag on the main screen: the page follows the finger and reveals the next receiver.
+M5Canvas stage(&M5.Display);
+bool stageReady = false, swipeTracking = false;
+int swipeOffset = 0;
 int searchDragStart = 0, searchDragOrigin = 0;
 VoiceStatus lastVoiceStatus = VoiceStatus::Idle;
 String focus;
@@ -57,6 +61,58 @@ bool playing(const Player& player) {
   return player.state == "playing" || player.state == "live" || player.state == "buffering";
 }
 
+// Draws the page dots and the name of the receiver the drag reveals.
+void drawSwipe(int offset) {
+  stage.fillScreen(Base);
+  canvas.pushSprite(&stage, offset, 0);
+  const size_t count = devices.size();
+  const size_t next = (selected + count + (offset < 0 ? 1 : -1)) % count;
+  const int strip = abs(offset);
+  const int left = offset < 0 ? W - strip : 0;
+  stage.setFont(label());
+  stage.setTextColor(Ice);
+  stage.setTextDatum(middle_center);
+  if (strip > 40) {
+    String name = devices[next]->name;
+    if (int(stage.textWidth(name)) > strip - 16) {
+      while (name.length() > 1 && int(stage.textWidth(name + "...")) > strip - 16) clipLast(name);
+      name += "...";
+    }
+    stage.drawString(name, left + strip / 2, H / 2 - 12);
+    const int cx = left + strip / 2, cy = H / 2 + 14, d = offset < 0 ? 1 : -1;
+    stage.drawWideLine(cx - 3 * d, cy - 6, cx + 3 * d, cy, 1.2f, Ice);
+    stage.drawWideLine(cx + 3 * d, cy, cx - 3 * d, cy + 6, 1.2f, Ice);
+  }
+  stage.setTextDatum(top_left);
+  // One dot per receiver, the current one highlighted and the target outlined.
+  const int spacing = 12, first = W / 2 - int(count - 1) * spacing / 2;
+  stage.fillSmoothRoundRect(first - 12, H - 19, int(count - 1) * spacing + 24, 14, 7, Panel);
+  for (size_t i = 0; i < count; ++i) {
+    const int x = first + int(i) * spacing;
+    if (i == selected) stage.fillSmoothCircle(x, H - 12, 3, White);
+    else if (i == next && strip >= 44) stage.fillSmoothCircle(x, H - 12, 3, Ice);
+    else stage.fillSmoothCircle(x, H - 12, 2, Dim);
+  }
+}
+
+void present() {
+  if (stageReady && swipeOffset) {
+    drawSwipe(swipeOffset);
+    stage.pushSprite(0, 0);
+  } else {
+    canvas.pushSprite(0, 0);
+  }
+}
+
+bool swipeAllowed() {
+  return !displayAsleep && !showingSettings && !showingSpotify && devices.size() >= 2 && connected();
+}
+
+#ifdef MEDIADECK_DIAGNOSTICS
+// Placeholder receivers for testing the switcher without more hardware (USB DEMO command).
+std::vector<Player> demoPlayers;
+#endif
+
 void render() {
   hits.clear();
   devices.clear();
@@ -65,6 +121,9 @@ void render() {
       devices.push_back(&p);
     }
   }
+#ifdef MEDIADECK_DIAGNOSTICS
+  for (const Player& p : demoPlayers) devices.push_back(&p);
+#endif
   std::sort(devices.begin(), devices.end(), [](const Player* a, const Player* b) {
     const int comparison = a->name.compareTo(b->name);
     return comparison ? comparison < 0 : a->id.compareTo(b->id) < 0;
@@ -123,7 +182,7 @@ void render() {
   canvas.fillScreen(Base);
   if (showingSettings) {
     settingsView();
-    canvas.pushSprite(0, 0);
+    present();
     drawn = millis();
     return;
   }
@@ -131,7 +190,7 @@ void render() {
   if (showingSpotify) {
     spotifyView(renderer);
     drawToast();
-    canvas.pushSprite(0, 0);
+    present();
     drawn = millis();
     return;
   }
@@ -156,7 +215,7 @@ void render() {
     canvas.fillSmoothRoundRect(72, 143, 176, 26, 9, Button);
     center(message, 160, 149, label(), Gold);
   }
-  canvas.pushSprite(0, 0);
+  present();
   drawn = millis();
 }
 
@@ -256,6 +315,9 @@ void startDeck() {
   M5.Display.setRotation(1);
   loadSettings();
   loadUi();
+  stage.setColorDepth(16);
+  stage.setPsram(true);
+  stageReady = stage.createSprite(W, H) != nullptr;
   startArtwork();
   startNetwork();
   startSpotify();
@@ -277,6 +339,17 @@ void updateDeck() {
     searchDragged = false;
     searchDragStart = touch.y;
     searchDragOrigin = searchScroll;
+    swipeTracking = !wakingTouch && !adjustingBrightness && !searchDragging && swipeAllowed();
+    swipeOffset = 0;
+  }
+  if (swipeTracking && touch.isPressed() && !touch.wasPressed()) {
+    const int dx = touch.x - touch.base_x, dy = touch.y - touch.base_y;
+    // Start following once the drag is clearly horizontal, then track the finger.
+    const int offset = swipeOffset || (abs(dx) > 12 && abs(dx) > abs(dy) * 3 / 2) ? std::clamp(dx, -W + 40, W - 40) : 0;
+    if (offset != swipeOffset && swipeAllowed()) {
+      swipeOffset = offset;
+      present();
+    }
   }
   if (wakingTouch) {
     if (touch.wasReleased()) wakingTouch = false;
@@ -298,7 +371,14 @@ void updateDeck() {
       if (searchScroll != previous) render();
     } else if (touch.wasReleased()) gesture(touch.base_x, touch.base_y, touch.x, touch.y);
     if (touch.wasReleased()) searchDragging = false;
-  } else if (touch.wasReleased()) gesture(touch.base_x, touch.base_y, touch.x, touch.y);
+  } else if (touch.wasReleased()) {
+    const bool dragged = swipeOffset != 0;
+    swipeTracking = false;
+    swipeOffset = 0;
+    gesture(touch.base_x, touch.base_y, touch.x, touch.y);
+    // A short drag springs back.
+    if (dragged) render();
+  }
   bool changed = false;
   if (const auto currentVoice = voiceStatus(); currentVoice != lastVoiceStatus) {
     lastVoiceStatus = currentVoice;
@@ -432,6 +512,28 @@ void sendDisplayState() {
 #ifdef MEDIADECK_DIAGNOSTICS
 void simulateDisplayTap(int x, int y) { tap(x, y); }
 void simulateDisplaySwipe(int startX, int endX) { gesture(startX, 100, endX, 100); }
+void simulateDisplayDemo(int count) {
+  demoPlayers.clear();
+  constexpr const char* names[] = {"Kitchen Speaker", "Living Room TV", "Office Display"};
+  for (int i = 0; i < std::clamp(count, 0, 3); ++i) {
+    Player p;
+    p.id = String("demo-") + i;
+    p.name = names[i];
+    p.kind = "upnp";
+    p.state = "paused";
+    p.title = "Demo track " + String(i + 1);
+    p.detail = "Placeholder receiver";
+    p.controls = Play | Volume;
+    p.volume = 30;
+    demoPlayers.push_back(p);
+  }
+  render();
+}
+
+void simulateDisplayHold(int offset) {
+  swipeOffset = swipeAllowed() ? std::clamp(offset, -W + 40, W - 40) : 0;
+  present();
+}
 void simulateDisplayDrag(int startY, int endY) {
   if (!searchShowing() || searchEditing || voiceBusy() || startY < SearchTop) return;
   scrollSearch(searchScroll, startY - endY);
@@ -442,7 +544,8 @@ void sendDisplayFrame() {
   Serial.println("OK FRAME RGB565LE 320 240");
   uint16_t row[W];
   for (int y = 0; y < H; ++y) {
-    for (int x = 0; x < W; ++x) row[x] = canvas.readPixel(x, y);
+    M5Canvas& source = stageReady && swipeOffset ? stage : canvas;
+    for (int x = 0; x < W; ++x) row[x] = source.readPixel(x, y);
     const auto* bytes = reinterpret_cast<const uint8_t*>(row);
     size_t sent = 0;
     const uint32_t started = millis();

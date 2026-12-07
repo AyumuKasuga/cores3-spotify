@@ -54,7 +54,7 @@ Cast and DLNA speakers appear within a few seconds. Unplug the computer whenever
 
 ## Using Media Deck
 
-One receiver fills the 320 × 240 display, with a playing receiver selected by default. When more than one receiver is available, swipe left or right, or use the arrows in the top bar to switch. A manual selection stays visible while the receiver is available.
+One receiver fills the 320 × 240 display, with a playing receiver selected by default. When more than one receiver is available, swipe left or right, or use the arrows in the top bar to switch. While you drag, the page follows your finger and shows the next receiver's name and dots for your position; let go early to stay put. A manual selection stays visible while the receiver is available.
 
 Artwork fills the display behind a dark gradient. The large title can wrap onto two lines. Elapsed time and time remaining appear when the receiver supplies reliable timing. The progress bar is touch-seekable when the receiver also supports seeking. Each player exposes the play, pause, and track skip controls available for its current source. A heart appears for Google Cast apps that advertise a Like action.
 
@@ -77,7 +77,7 @@ When Spotify is linked, the main screen uses Spotify timing and transport contro
 
 ## Development
 
-Use the `media-diagnostics` target for display work. It adds USB screenshots (`FRAME`), simulated touch (`TAP`, `SWIPE`, `DRAG`), and extra Spotify and voice details in `STATE`. Reinstall the normal build when you're done.
+Use the `media-diagnostics` target for display work. It adds USB screenshots (`FRAME`), simulated touch (`TAP`, `SWIPE`, `DRAG`, and `HOLD` to freeze a horizontal drag), placeholder receivers (`DEMO 1` to `DEMO 3`, `DEMO 0` to remove them), and extra Spotify and voice details in `STATE`. Reinstall the normal build when you're done.
 
 ```sh
 scripts/firmware build media-diagnostics

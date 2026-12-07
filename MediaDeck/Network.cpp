@@ -360,6 +360,8 @@ extern void sendDisplayState();
 extern void sendDisplayFrame();
 extern void simulateDisplayTap(int x, int y);
 extern void simulateDisplaySwipe(int startX, int endX);
+extern void simulateDisplayHold(int offset);
+extern void simulateDisplayDemo(int count);
 extern void simulateDisplayDrag(int startY, int endY);
 #endif
 
@@ -384,6 +386,11 @@ void pollSerial() {
       } else if (serialLine.startsWith("SWIPE ")) {
         int start, end;
         if (sscanf(serialLine.c_str(), "SWIPE %d %d", &start, &end) == 2) simulateDisplaySwipe(start, end);
+      } else if (serialLine.startsWith("DEMO ")) {
+        simulateDisplayDemo(serialLine.substring(5).toInt());
+      } else if (serialLine.startsWith("HOLD ")) {
+        int offset;
+        if (sscanf(serialLine.c_str(), "HOLD %d", &offset) == 1) simulateDisplayHold(offset);
       } else if (serialLine.startsWith("DRAG ")) {
         int start, end;
         if (sscanf(serialLine.c_str(), "DRAG %d %d", &start, &end) == 2) simulateDisplayDrag(start, end);
