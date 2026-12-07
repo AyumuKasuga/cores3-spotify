@@ -124,4 +124,4 @@ See [AGENTS.md](AGENTS.md) for the code map, hardware checks, and milestone comm
 
 ## License
 
-Media Deck is released under the [MIT License](LICENSE). The bundled libraries keep their own licenses.
+Media Deck is released under the [MIT License](LICENSE). The fonts embedded in `MediaDeck/DeckFonts.h` are covered by the [SIL Open Font License](MediaDeck/fonts/OFL.txt), and the Arduino libraries you install keep their own licenses.
