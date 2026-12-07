@@ -13,6 +13,6 @@ mkdir -p "$out"
 "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -O1 -g \
   -DARDUINOJSON_ENABLE_ARDUINO_STRING=1 \
   -I "$root/tests/host" -I "$root/tests" -I "$root/MediaDeck" -I "$json" \
-  "$root"/tests/*.cpp "$root/MediaDeck/Markup.cpp" "$root/MediaDeck/SpotifyParse.cpp" "$root/MediaDeck/WifiList.cpp" \
+  "$root"/tests/*.cpp "$root/MediaDeck/Markup.cpp" "$root/MediaDeck/SpotifyParse.cpp" "$root/MediaDeck/WifiList.cpp" "$root/MediaDeck/Release.cpp" \
   -o "$out/tests"
 "$out/tests"

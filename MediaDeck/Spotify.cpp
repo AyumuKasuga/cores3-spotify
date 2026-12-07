@@ -47,6 +47,7 @@ portMUX_TYPE problemLock = portMUX_INITIALIZER_UNLOCKED;
 std::atomic<bool> watchingLocal{false};
 std::atomic<bool> watchingOutputs{false};
 std::atomic<bool> sleepingDisplay{false};
+std::atomic<bool> paused{false};
 std::atomic<SpotifyOutputs> outputs{SpotifyOutputs::Unknown};
 
 bool successful(int status) { return status >= 200 && status < 300; }
@@ -619,7 +620,7 @@ void Spotify::loop() {
       nextDevices = 0;
     }
     wasWatchingOutputs = checkOutputs;
-    const bool sleeping = sleepingDisplay.load();
+    const bool sleeping = sleepingDisplay.load() || paused.load();
     if (wasSleeping && !sleeping) nextPoll = 0;
     wasSleeping = sleeping;
     if (!sleeping && (active || watch) && view.page != SpotifyPage::Search &&
@@ -692,6 +693,7 @@ void spotifyClose() { enqueue({RequestKind::Close, SpotifyPage::NowPlaying, 0, P
 void spotifyWatchLocal(bool watch) { watchingLocal.store(watch); }
 void spotifyWatchOutputs(bool watch) { watchingOutputs.store(watch); }
 void spotifyDisplaySleep(bool sleep) { sleepingDisplay.store(sleep); }
+void spotifyPause(bool pause) { paused.store(pause); }
 SpotifyOutputs spotifyOutputs() { return outputs.load(); }
 bool spotifyPlayItem(const String& uri) {
   return enqueue({RequestKind::PlayItem, SpotifyPage::NowPlaying, 0, Play, uri});

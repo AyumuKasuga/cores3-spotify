@@ -1,0 +1,48 @@
+#!/bin/bash
+# Manages the key that signs firmware for updates over Wi-Fi.
+#   scripts/update-key create      Make a signing key and build its public half into the firmware.
+#   scripts/update-key sign FILE   Write FILE.sig, an ECDSA P-256 / SHA-256 signature of FILE.
+# The private key stays outside the repository, by default in ~/.config/mediadeck. Set
+# MEDIADECK_SIGNING_KEY to a PEM file to use another location, as the release workflow does.
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+key="${MEDIADECK_SIGNING_KEY:-$HOME/.config/mediadeck/update-signing-key.pem}"
+header="$root/MediaDeck/UpdateKey.h"
+
+write_header() {
+  local pem
+  pem="$(openssl ec -in "$key" -pubout 2>/dev/null)"
+  {
+    printf '#pragma once\n\n'
+    printf '// The public half of the firmware signing key (scripts/update-key). Updates over Wi-Fi\n'
+    printf '// install only firmware signed by the matching private key. Empty turns them off.\n'
+    printf 'constexpr char UpdatePublicKey[] =\n'
+    while IFS= read -r line; do printf '    "%s\\n"\n' "$line"; done <<<"$pem"
+    printf '    ;\n'
+  } >"$header"
+}
+
+case "${1:-}" in
+  create)
+    if [[ -e "$key" ]]; then
+      printf 'Using the existing key at %s\n' "$key"
+    else
+      mkdir -p "$(dirname "$key")"
+      (umask 077 && openssl ecparam -name prime256v1 -genkey -noout -out "$key")
+      printf 'Created a signing key at %s\nBack it up somewhere safe: releases signed with any other key will not install.\n' "$key"
+    fi
+    write_header
+    printf 'Wrote the public key to %s\n' "${header#"$root/"}"
+    ;;
+  sign)
+    file="${2:?Usage: scripts/update-key sign FILE}"
+    openssl dgst -sha256 -sign "$key" -out "$file.sig" "$file"
+    openssl dgst -sha256 -verify <(openssl ec -in "$key" -pubout 2>/dev/null) -signature "$file.sig" "$file" >/dev/null
+    printf 'Signed %s\n' "$file"
+    ;;
+  *)
+    printf 'Usage: %s create | sign FILE\n' "$0" >&2
+    exit 2
+    ;;
+esac

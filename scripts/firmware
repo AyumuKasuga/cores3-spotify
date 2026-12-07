@@ -2,8 +2,15 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-cli="${ARDUINO_CLI:-/Applications/Arduino IDE.app/Contents/Resources/app/lib/backend/resources/arduino-cli}"
-board='esp32:esp32:m5stack_cores3:PSRAM=enabled'
+if [[ -n "${ARDUINO_CLI:-}" ]]; then
+  cli="$ARDUINO_CLI"
+elif command -v arduino-cli >/dev/null; then
+  cli="$(command -v arduino-cli)"
+else
+  cli="/Applications/Arduino IDE.app/Contents/Resources/app/lib/backend/resources/arduino-cli"
+fi
+# Two 3 MB app slots for updates over Wi-Fi, matching the layout every build so far has used.
+board='esp32:esp32:m5stack_cores3:PSRAM=enabled,PartitionScheme=app3M_fat9M_16MB'
 build="$root/.build"
 project=media
 case "${1:-}" in
@@ -24,15 +31,43 @@ export ARDUINO_BUILD_CACHE_PATH="$build/cache"
 export TMPDIR="$build/tmp"
 
 mkdir -p "$build/arduino" "$build/sketchbook" "$TMPDIR"
-arduino_data="${ARDUINO_TOOLCHAIN_DATA:-$HOME/Library/Arduino15}"
+if [[ -n "${ARDUINO_TOOLCHAIN_DATA:-}" ]]; then
+  arduino_data="$ARDUINO_TOOLCHAIN_DATA"
+elif [[ -d "$HOME/Library/Arduino15" ]]; then
+  arduino_data="$HOME/Library/Arduino15"
+else
+  arduino_data="$HOME/.arduino15"
+fi
 for item in packages package_index.json package_index.json.sig library_index.json library_index.json.sig; do
   if [[ ! -e "$build/arduino/$item" && -e "$arduino_data/$item" ]]; then
     ln -s "$arduino_data/$item" "$build/arduino/$item"
   fi
 done
 
+# The version and update source go into MediaDeck/BuildInfo.h, which Git ignores. Updates come from
+# the GitHub repository in the origin remote unless MEDIADECK_UPDATE_REPO names another.
+write_build_info() {
+  local version repo remote
+  version="${MEDIADECK_VERSION:-$(git -C "$root" describe --tags --always --dirty 2>/dev/null || echo dev)}"
+  repo="${MEDIADECK_UPDATE_REPO-}"
+  if [[ -z "${MEDIADECK_UPDATE_REPO+set}" ]]; then
+    remote="$(git -C "$root" remote get-url origin 2>/dev/null || true)"
+    if [[ "$remote" =~ ^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)$ ]]; then
+      repo="${BASH_REMATCH[2]%.git}"
+    fi
+  fi
+  [[ "$version" =~ ^[A-Za-z0-9_.+-]+$ ]] || { printf 'Unusable version: %s\n' "$version" >&2; exit 2; }
+  [[ -z "$repo" || "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { printf 'Unusable repository: %s\n' "$repo" >&2; exit 2; }
+  local info="$root/MediaDeck/BuildInfo.h"
+  local content
+  content="$(printf '#pragma once\n#define MEDIADECK_VERSION "%s"\n#define MEDIADECK_UPDATE_REPO "%s"\n' "$version" "$repo")"
+  [[ -f "$info" && "$(cat "$info")" == "$content" ]] || printf '%s\n' "$content" >"$info"
+  printf 'Version %s, updates from %s\n' "$version" "${repo:-nowhere (no GitHub origin)}"
+}
+
 case "${1:-}" in
   build)
+    write_build_info
     # This sketch declares everything explicitly. Skip the prototype generator,
     # whose bundled macOS executable requires Intel or Rosetta.
     mkdir -p "$build/explicit-prototypes"

@@ -54,6 +54,8 @@ void spotifyClose();
 void spotifyWatchLocal(bool watch);
 void spotifyWatchOutputs(bool watch);
 void spotifyDisplaySleep(bool sleep);
+// Stops polling and frees the TLS connection, for example during a firmware download.
+void spotifyPause(bool pause);
 SpotifyOutputs spotifyOutputs();
 bool spotifyPlayItem(const String& uri);
 bool spotifySearch(const String& query);

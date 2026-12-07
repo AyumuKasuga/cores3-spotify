@@ -3,6 +3,7 @@
 #include "Upnp.h"
 #include "Spotify.h"
 #include "Voice.h"
+#include "Updater.h"
 
 #include <ArduinoJson.h>
 #include <ESPmDNS.h>
@@ -571,6 +572,9 @@ void pollSerial() {
       } else if (serialLine.startsWith("SWIPE ")) {
         int start, end;
         if (sscanf(serialLine.c_str(), "SWIPE %d %d", &start, &end) == 2) simulateDisplaySwipe(start, end);
+      } else if (serialLine.startsWith("UPDATEFROM ")) {
+        updateOfferLocal(serialLine.substring(11));
+        Serial.println("OK UPDATEFROM");
       } else if (serialLine.startsWith("DEMO ")) {
         simulateDisplayDemo(serialLine.substring(5).toInt());
       } else if (serialLine.startsWith("HOLD ")) {

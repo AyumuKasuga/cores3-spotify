@@ -1,5 +1,6 @@
 // Settings: a home list that opens Brightness, Wi-Fi, Screen standby, Accounts, and Software.
 #include "Ui.h"
+#include "Updater.h"
 #include "Version.h"
 
 #include <Preferences.h>
@@ -116,7 +117,7 @@ void homePage() {
       {"Wi-Fi", !wifi.ssid.isEmpty() ? wifi.ssid : wifi.saved.empty() ? "Set up" : "Not connected"},
       {"Screen standby", standbyName()},
       {"Accounts", account.linked ? "Spotify linked" : "Spotify not linked"},
-      {"Software", MEDIADECK_VERSION},
+      {"Software", updateStatus().phase == UpdatePhase::Available ? "Update available" : MEDIADECK_VERSION},
   };
   constexpr SettingsScreen targets[] = {SettingsScreen::Brightness, SettingsScreen::Wifi, SettingsScreen::Standby,
                                         SettingsScreen::Accounts, SettingsScreen::Software};

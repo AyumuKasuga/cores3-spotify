@@ -1,10 +1,13 @@
 #include "Ui.h"
 #include "LocalArt.h"
+#include "Updater.h"
+#include "Version.h"
 
 #include <ArduinoJson.h>
 #include <algorithm>
 #include <cmath>
 #include <esp_heap_caps.h>
+#include <esp_ota_ops.h>
 
 namespace ui {
 std::unique_ptr<Frame> model;
@@ -323,6 +326,7 @@ void startDeck() {
   startNetwork();
   startSpotify();
   startVoice();
+  startUpdater();
   render();
   Serial.println("MEDIADECK 320x240");
 }
@@ -330,6 +334,7 @@ void startDeck() {
 void updateDeck() {
   M5.update();
   pollSerial();
+  updateKeepHealthy();
   const auto touch = M5.Touch.getDetail();
   if (touch.isPressed()) standby.reset();
   if (touch.wasPressed()) {
@@ -445,6 +450,14 @@ void sendDisplayState() {
   heap["internal_block"] = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   heap["internal_min"] = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   heap["psram_free"] = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+  auto firmware = data["firmware"].to<JsonObject>();
+  firmware["version"] = MEDIADECK_VERSION;
+  const esp_partition_t* running = esp_ota_get_running_partition();
+  esp_ota_img_states_t image;
+  firmware["slot"] = running ? running->label : "";
+  if (running && esp_ota_get_state_partition(running, &image) == ESP_OK) {
+    firmware["state"] = image == ESP_OTA_IMG_PENDING_VERIFY ? "on probation" : image == ESP_OTA_IMG_VALID ? "valid" : "other";
+  }
   if (spotify) {
     auto info = data["spotify_api"].to<JsonObject>();
     info["http"] = spotify->httpStatus;

@@ -68,13 +68,43 @@ Tap the gear on the main screen to open **Settings**:
 - **Wi-Fi:** shows the connected network and up to 5 saved networks. Tap **Add** to scan and join another network, or **Forget** twice to remove one. When the current network disappears, the CoreS3 joins the strongest saved network in range.
 - **Screen standby:** how long the screen stays on without playback or touch: 15 or 30 minutes, 1 or 2 hours, or never.
 - **Accounts:** whether Spotify is linked, the default Spotify output, and the Groq voice key. **Unlink** (Spotify) and **Forget key** (Groq) ask for a second tap. Unlinking restarts the CoreS3.
-- **Software:** the firmware version, network address, and free memory.
+- **Software:** the firmware version, network address, and free memory, plus [updates over Wi-Fi](#updates-over-wi-fi).
 
 Settings are kept across restarts.
 
 With Spotify linked, the screen goes into standby after 30 seconds with no local renderer or available Spotify Connect output. The CoreS3 keeps discovery running and wakes when an output appears. Tap the screen to wake it manually.
 
 When nothing is playing, the screen sleeps after 60 minutes without playback or touch, even without Wi-Fi or a receiver. Change the time or turn this off under **Settings > Screen standby**. While the screen sleeps, receivers are polled less often and artwork isn't downloaded. Tap the screen to wake it at the saved brightness.
+
+## Updates over Wi-Fi
+
+Builds made from a GitHub clone check that repository's latest release 2 minutes after startup and then once a day. When a newer release exists, **Settings** shows **Update available**. Open **Settings > Software**, tap **Install update**, and tap again to confirm. The CoreS3 downloads the firmware, checks it, installs it, and restarts.
+
+Only firmware signed with the project's private key can be installed:
+
+- The CoreS3 never listens for updates. It only fetches the release over HTTPS from GitHub, and installing needs two taps on its own screen.
+- Each release carries `media-deck.bin.sig`, an ECDSA P-256 signature of the exact firmware image. The public key is compiled into the firmware (`MediaDeck/UpdateKey.h`), and an image that doesn't match it is discarded before it can boot.
+- A new build starts on probation. If it restarts before it has joined Wi-Fi and run for 30 seconds, the CoreS3 goes back to the previous build.
+
+A build made without a GitHub `origin` remote shows that it can't update over Wi-Fi. Set `MEDIADECK_UPDATE_REPO=owner/name` when building to use another repository.
+
+### Signing releases
+
+Create the signing key once. It's written outside the repository, to `~/.config/mediadeck/update-signing-key.pem` (or `$MEDIADECK_SIGNING_KEY`), and the matching public key goes into `MediaDeck/UpdateKey.h`. Back up the private key: without it, devices in the field can't accept new releases, and anyone who has it can sign firmware they will accept.
+
+```sh
+scripts/update-key create
+```
+
+To publish a release by hand, build with the release tag as the version, sign the image, and attach both files to a GitHub release named after the tag:
+
+```sh
+MEDIADECK_VERSION=v1.2.0 scripts/firmware build
+cp .build/media-qspi/MediaDeck.ino.bin media-deck.bin
+scripts/update-key sign media-deck.bin
+```
+
+Drafts and prereleases are ignored. Versions compare by their numbers, so a device on `v1.2.0` installs `v1.10.0`.
 
 ## Receiver support
 
@@ -100,7 +130,9 @@ Run the host-side tests after changing parsing code. They compile the XML, URL, 
 scripts/test
 ```
 
-Both builds answer `HELLO`, `STATUS`, and `STATE` over USB at 115200 baud. `STATE` includes free internal RAM, which TLS connections use heavily.
+Both builds answer `HELLO`, `STATUS`, and `STATE` over USB at 115200 baud. `STATE` includes free internal RAM, which TLS connections use heavily, and the running firmware slot.
+
+To test an update without publishing a release, serve a folder with a signed `media-deck.bin` and `media-deck.bin.sig` over HTTP on your network and send `UPDATEFROM http://your-computer:8000/folder` to a diagnostics build. **Settings > Software** then offers that build. The signature check still applies.
 
 The display uses antialiased Atkinson Hyperlegible glyphs and smooth control outlines. See the [font license](MediaDeck/fonts/OFL.txt).
 
