@@ -121,3 +121,7 @@ Tap the microphone to start recording. Tap the up arrow to send, or wait for the
 ## Maintainer notes
 
 See [AGENTS.md](AGENTS.md) for the code map, hardware checks, and milestone commit workflow.
+
+## License
+
+Media Deck is released under the [MIT License](LICENSE). The bundled libraries keep their own licenses.
