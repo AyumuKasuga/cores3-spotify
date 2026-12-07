@@ -16,7 +16,7 @@ Status values: **Open**, **Fixed**, or **Won't fix** (with the reason).
 - **Where:** `MediaDeck/Spotify.cpp`, `Spotify::nowPlaying()`
 - **Problem:** `GET /me/player` is called without `additional_types=episode`, so Spotify returns `item: null` for episodes. The title, artwork, timing and controls all disappear.
 - **Fix:** Request `additional_types=episode` and use episode images when there is no album.
-- **Status:** Fixed. `/me/player` requests `additional_types=episode`, and artwork falls back to episode images. Not checked with a live podcast.
+- **Status:** Fixed. `/me/player` requests `additional_types=episode`, and artwork falls back to episode images. Verified on the CoreS3 with a live episode: URI, title, show name, artwork, duration, advancing position, and no heart.
 
 ### 3. UPnP never re-reads the device description after the first time
 - **Where:** `MediaDeck/Upnp.cpp`, `Upnp::poll()`
@@ -36,13 +36,13 @@ Status values: **Open**, **Fixed**, or **Won't fix** (with the reason).
 - **Where:** `MediaDeck/CastLan.cpp`, `process()` and `command()`
 - **Problem:** `completed` only remembers the latest response. A later response in the same read overwrites the command's own reply, so the wait times out and shows "Control unavailable".
 - **Fix:** Record the result only for the request currently being awaited.
-- **Status:** Fixed. Only the awaited request id records a result. Not exercised on a Cast receiver.
+- **Status:** Fixed. Only the awaited request id records a result. Verified on the CoreS3: Cast volume down and up on the JBL both reported success, and the volume returned to 15.
 
 ### 6. Silence still goes to Groq
 - **Where:** `MediaDeck/Voice.cpp`, `runVoice()`
 - **Problem:** A clip passes if any single sample exceeds 100, which mic noise always does. Whisper often returns made-up text such as "Thank you." for silence, and the firmware then searches Spotify for it.
 - **Fix:** Require a minimum loudness (RMS) across several 50 ms windows. Request `verbose_json` at temperature 0 and drop transcripts whose segments all have a high `no_speech_prob`.
-- **Status:** Fixed. A clip needs 2 windows of 50 ms above RMS 180. Groq is asked for `verbose_json` at temperature 0, and clips whose segments all have `no_speech_prob` above 0.6 are dropped. The RMS level is a starting value that still needs tuning with real CoreS3 clips.
+- **Status:** Fixed. A clip needs 2 windows of 50 ms above RMS 180. Groq is asked for `verbose_json` at temperature 0, and clips whose segments all have `no_speech_prob` above 0.6 are dropped. Verified on the CoreS3: speech from a nearby Mac speaker filled 10–19 windows (peak RMS 400–550) and was transcribed. Room noise with music filled 1 window and was rejected without contacting Groq. Calibration notes are in `docs/voice-search.md`.
 
 ### 7. A failed save of a rotated refresh token goes unnoticed
 - **Where:** `MediaDeck/Spotify.cpp`, `Spotify::token()`
@@ -56,7 +56,7 @@ Status values: **Open**, **Fixed**, or **Won't fix** (with the reason).
 - **Where:** `MediaDeck/Lan.cpp` (`httpsText`), `MediaDeck/Spotify.cpp`
 - **Problem:** Every request opens a new TLS connection (`setReuse(false)`, new client per call): `/me/player` every 3 s, devices every 12 s, and the saved-track check every 20 s. Responses include large `available_markets` lists. Paused playback is polled as often as active playback.
 - **Fix:** Keep one Spotify HTTPS connection alive and close it when idle. Add `market=from_token` to `/me/player`, `/me/tracks` and `/search`. Poll paused playback less often, and poll soon after the current track should end.
-- **Status:** Fixed. The Spotify task keeps one TLS connection, retries once on a dropped keep-alive (not after a POST read timeout), and releases it after 15 s idle or right away while the screen sleeps. `market=from_token` is set on `/me/player`, `/me/tracks` and `/search`. Paused playback polls every 6 s, and playback polls about 1 s after the track should end. Verified on the CoreS3: HTTP 200 on every poll. Reuse of the connection was not measured directly.
+- **Status:** Fixed. The Spotify task keeps one TLS connection, retries once on a dropped keep-alive (not after a POST read timeout), and releases it after 15 s idle or right away while the screen sleeps. `market=from_token` stays on `/me/player` only (see item 18). Paused playback polls every 6 s, and playback polls about 1 s after the track should end. Verified on the CoreS3: HTTP 200 on every poll. Reuse of the connection was not measured directly.
 
 ### 9. UPnP polling slows down controls
 - **Where:** `MediaDeck/Upnp.cpp`, `MediaDeck/Network.cpp`
@@ -74,12 +74,12 @@ Status values: **Open**, **Fixed**, or **Won't fix** (with the reason).
 - **Where:** `MediaDeck/Network.cpp`, `MediaDeck/Display.cpp`
 - **Problem:** While the screen sleeps, UPnP polling and artwork downloads continue at full rate.
 - **Fix:** Tell the network task when the display sleeps. Skip artwork requests and poll UPnP less often while asleep. Discovery keeps running, as AGENTS.md requires.
-- **Status:** Fixed. The display tells the network task when it sleeps. Artwork is skipped and UPnP polls every 5 s. The Spotify connection is released.
+- **Status:** Fixed. The display tells the network task when it sleeps. Artwork is skipped, UPnP polls every 5 s, the Spotify connection is released, and the CPU runs at 80 MHz. Verified on the CoreS3 with a temporary forced-sleep hook: 24 UPnP polls per 30 s awake versus 6 asleep, 50 artwork lookups versus 0, 41 KB more free RAM, and everything resumed on wake.
 
 ### 12. Minor efficiency items
 - **12a.** The Spotify Playing view decodes the 300 px album JPEG on every redraw (`Display.cpp`, `spotifyArt`). **Fix:** Cache the decoded 86 px thumbnail in a sprite. **Status:** Fixed. A PSRAM sprite caches the 86 px cover.
-- **12b.** Voice capture queues one 50 ms chunk at a time, although M5Unified supports two queued buffers (`Voice.cpp`). **Fix:** Keep two chunks queued. **Status:** Fixed. Two chunks stay queued, with timeouts if the mic task stops. Not checked with real speech.
-- **12c.** `Retry-After` is ignored for Groq 429 and Spotify 503 responses. **Fix:** Honor it with a cooldown. **Status:** Fixed. Groq 429 blocks the mic until `Retry-After` ends (30 s by default). Spotify 5xx responses with `Retry-After` get a group cooldown.
+- **12b.** Voice capture queues one 50 ms chunk at a time, although M5Unified supports two queued buffers (`Voice.cpp`). **Fix:** Keep two chunks queued. **Status:** Fixed. Two chunks stay queued, with timeouts if the mic task stops. Verified with spoken clips, both the second-tap send and the automatic send at 10 seconds.
+- **12c.** `Retry-After` is ignored for Groq 429 and Spotify 503 responses. **Fix:** Honor it with a cooldown. **Status:** Fixed. Groq 429 blocks the mic until `Retry-After` ends (30 s by default). Spotify 5xx responses with `Retry-After` get a group cooldown. Checked in code only, because a real 429 or 503 can't be triggered safely.
 
 ## Imperfections
 
@@ -87,7 +87,7 @@ Status values: **Open**, **Fixed**, or **Won't fix** (with the reason).
 - **Where:** `MediaDeck/Display.cpp`, `render()`
 - **Problem:** Idle standby requires Wi-Fi and a known output. If Wi-Fi is down, or Spotify isn't linked and no receiver is found, the screen never sleeps.
 - **Fix:** Apply the 60-minute idle timer whenever nothing is playing and nothing is pending, online or not. No-output standby still requires confirmation.
-- **Status:** Fixed. Idle standby no longer needs Wi-Fi or an output. README and AGENTS.md updated.
+- **Status:** Fixed. Idle standby no longer needs Wi-Fi or an output. README and AGENTS.md updated. Verified on the CoreS3 with a temporary 20 s timeout: the screen stayed on during playback, slept with Wi-Fi off, woke on a tap, and Wi-Fi reconnected afterwards.
 
 ### 14. Only the first 12 receivers are tracked
 - **Where:** `MediaDeck/Network.cpp`, `registerSightings()`
@@ -115,8 +115,39 @@ Status values: **Open**, **Fixed**, or **Won't fix** (with the reason).
 - **Fix:** Attach the CA bundle before every new connection. HTTPClient's negative error codes now reach `STATE` instead of 0.
 - **Status:** Fixed. Verified on the CoreS3: HTTP 200 on every poll.
 
+### 18. Search rejected `market=from_token`
+- **Where:** `MediaDeck/Spotify.cpp`, `search()` and `library()`
+- **Problem:** Found while testing item 8. Without the `user-read-private` scope, `/search` returned 403 "Insufficient client scope".
+- **Fix:** Removed the parameter from `/search` and from `/me/tracks`, which couldn't be verified while rate-limited. Recorded in AGENTS.md.
+- **Status:** Fixed. Verified on the CoreS3: voice search returned HTTP 200 with 15 mixed results.
+
+### 19. The saved-track check exhausted the Library rate limit
+- **Where:** `MediaDeck/Spotify.cpp`, `nowPlaying()`
+- **Problem:** `/me/library/contains` ran every 20 s during playback, about 180 requests an hour. The Liked page hit a Spotify cooldown of 81 minutes.
+- **Fix:** Check on track changes and at most every 2 minutes.
+- **Status:** Fixed. The cooldown from before the fix was still running, so the Liked page itself wasn't rechecked.
+
+### 20. Groq upload occasionally failed to connect
+- **Where:** `MediaDeck/Voice.cpp`, `MediaDeck/Spotify.cpp`
+- **Problem:** One of four spoken clips failed with "Voice service unreachable" while the Spotify connection and thumbnail downloads were holding internal RAM.
+- **Fix:** The Spotify connection is released on the Search page, and Groq is retried once when the connection fails before the clip is sent.
+- **Status:** Fixed. Three later clips succeeded. Free internal RAM on the Search page is now about 85–140 KB.
+
 ## Verification
 
-- `scripts/firmware build` and `scripts/firmware build media-diagnostics` pass. A build with all warnings shows none in Media Deck code.
-- The normal build is flashed on the CoreS3. `STATE` shows Wi-Fi connected, the JBL Authentics 500 playing over UPnP with artwork, and Spotify returning HTTP 200 on every poll.
-- **Not checked on hardware:** podcast episodes, voice capture and the speech threshold, Groq `Retry-After`, the Cast command reply, the 60-minute idle standby without Wi-Fi, and standby polling rates.
+- Both build targets pass, with no warnings in Media Deck code.
+- Device tests ran on the diagnostics build, partly with temporary hooks that were removed afterwards. The normal build is installed again.
+- Checked on the CoreS3:
+  - Spotify keep-alive polling (HTTP 200)
+  - Token cooldown
+  - Podcast episodes
+  - Cast command replies
+  - Voice gate, transcription and search
+  - Second-tap and automatic send
+  - Standby: polling, artwork, CPU and RAM
+  - Idle sleep without Wi-Fi, and wake on tap
+- Checked in code only, because these failure paths can't be triggered safely on the live account or devices:
+  - Revoked refresh token (item 1)
+  - UPnP re-describe after failures (item 3)
+  - Failed token save (item 7)
+  - Groq and Spotify `Retry-After` (item 12c)
