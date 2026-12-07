@@ -1,0 +1,124 @@
+#pragma once
+
+// Shared state and drawing helpers for the display. Each screen lives in its own *View.cpp file;
+// Display.cpp owns rendering order, touch routing, and standby.
+#include "Deck.h"
+#include "PlaybackStandby.h"
+#include "Spotify.h"
+#include "Voice.h"
+
+#include <M5Unified.h>
+#include <Preferences.h>
+#include <memory>
+#include <vector>
+
+namespace ui {
+constexpr int W = 320, H = 240;
+constexpr int ProgressLeft = 67, ProgressWidth = 186;
+constexpr uint32_t Base = 0x101320, Panel = 0x1C2134, Button = 0x2B344C;
+constexpr uint32_t White = 0xF5F5FF, Muted = 0xB0BBD1, Dim = 0x717E97;
+constexpr uint32_t Ice = 0xB6C7FF, Gold = 0xFFD194, Green = 0x44DC84, SpotifyGreen = 0x1ED760;
+constexpr int TopBarRight = 269;
+constexpr uint32_t VolumeOpenMs = 5000;
+constexpr int SearchTop = 55, SearchRow = 44;
+
+enum class Icon { Play, Pause, Back, Forward, Sound, Silent, Heart, Note };
+enum class Local {
+  None, PreviousDevice, NextDevice, Spotify, LocalDevices, SpotifyTab,
+  SpotifyItem, SpotifyPage, SpotifyLink, SpotifyDevice,
+  OpenSettings, CloseSettings, BrightnessSlider, BrightnessPreset, VolumeToggle,
+  SearchOpen, SearchEdit, SearchMic, SearchKey, SearchSubmit, SearchMore
+};
+struct Hit {
+  int x, y, w, h;
+  const Player* player;
+  Control control;
+  int value;
+  Local local;
+};
+
+// Canvas, fonts and the tap targets of the current frame.
+extern M5Canvas canvas, backdrop, thumbnail;
+extern bool backdropReady, thumbnailReady, smooth;
+extern std::vector<Hit> hits;
+void loadUi();
+
+// Latest data from the network and Spotify tasks.
+extern std::unique_ptr<Frame> model;
+extern std::unique_ptr<SpotifyFrame> spotify;
+extern std::vector<const Player*> devices;
+extern size_t selected;
+extern bool pending, spotifyPending, spotifyStarting;
+extern bool showingSpotify, showingSettings;
+extern SpotifyPage spotifyTab;
+extern String openSpotifyLink;
+extern uint32_t feedbackUntil, spotifyFeedbackUntil, volumeOpenUntil;
+extern SpotifyResult spotifyFeedback;
+
+// Search state.
+extern String searchText, searchDraft;
+extern bool searchEditing, searchNumbers, searchBusy, searchVoice, searchFromHome;
+extern int searchScroll;
+
+// Drawing primitives (UiKit.cpp).
+const lgfx::IFont* label();
+const lgfx::IFont* headline();
+void clipLast(String& text);
+void text(String value, int x, int y, int width, const lgfx::IFont* font, uint32_t color);
+int titleLines(const String& title);
+void center(const String& value, int x, int y, const lgfx::IFont* font, uint32_t color);
+void right(const String& value, int x, int y, const lgfx::IFont* font, uint32_t color);
+void stroke(int x1, int y1, int x2, int y2, uint32_t color, float r = 0.9f);
+void icon(Icon shape, int x, int y, uint32_t color, bool large = false);
+void arc(float cx, float cy, float radius, float from, float to, float width, uint32_t color);
+void glass(int x, int y, int width, int height, int radius);
+void tint(RGBColor& pixel, int alpha);
+void backButton();
+void searchGlyph(int x, int y, uint32_t color);
+void microphone(int x, int y, uint32_t color);
+String timeText(int seconds);
+void localHit(int x, int y, int w, int h, Local local, int value = 0);
+
+// Players and the main screen (PlayerView.cpp).
+bool connected();
+bool controlOnline(const Player& p);
+bool spotifySource(const Player& p);
+bool friendlyName(const String& name, const String& id);
+String spotifyDeviceName(const Player& player);
+bool sameSpotifyTrack(const Player& local, const Player& remote);
+const Player* spotifyRenderer();
+void roundButton(const Player& p, int x, int y, int r, Icon shape, Control action,
+                 int value = 0, bool primary = false, bool showDisabled = false);
+void playButton(const Player& p, int x, int y, int radius);
+void volumeButtons(const Player& p, int top, bool translucent);
+void timeline(const Player& p);
+void full(const Player& p, const Player& playback, const Player* volumePanel);
+void empty();
+void topBar(const Player* local, const Player* volumePlayer, bool volumeOpen);
+void settingsShortcut();
+void searchShortcut();
+
+// Spotify pages (SpotifyView.cpp).
+const char* spotifyNote(SpotifyStatus status);
+void spotifyView(const Player* renderer);
+bool spotifyToast();
+
+// Search (SearchView.cpp).
+bool searchShowing();
+bool voiceBusy();
+void submitSearch(String query);
+void searchView();
+void scrollSearch(int origin, int distance);
+void searchMore();
+void searchAction(Local action, int index);
+
+// Settings (SettingsView.cpp).
+extern int brightness;
+extern bool adjustingBrightness;
+void loadSettings();
+void settingsView();
+bool brightnessHit(int x, int y);
+bool slideBrightness(int x);
+void saveBrightness();
+void settingsAction(Local action, int index, int x);
+}  // namespace ui

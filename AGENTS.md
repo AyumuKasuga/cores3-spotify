@@ -4,7 +4,9 @@ Media Deck is the standalone firmware for the M5Stack CoreS3. It runs discovery,
 
 ## Code map
 
-- `MediaDeck/Display.cpp` owns the 320 × 240 UI, touch routing, settings, and screen standby.
+- `MediaDeck/Display.cpp` owns rendering order, touch routing, screen standby, and USB state reports.
+  Each screen draws in its own file: `PlayerView.cpp` (main screen and top bar), `SpotifyView.cpp`, `SearchView.cpp`, and `SettingsView.cpp`.
+  `Ui.h` declares the shared display state, and `UiKit.cpp` holds the canvas, fonts, and drawing primitives.
 - `MediaDeck/Network.cpp` discovers and polls LAN receivers. `CastLan.cpp` and `Upnp.cpp` handle their protocols.
 - `MediaDeck/Spotify.cpp` handles Spotify authorization, playback state, Connect outputs, and library commands. `Lan.cpp` owns the HTTP transport, including the Spotify task's single keep-alive TLS connection, and `LocalArt.cpp` owns the shared artwork cache.
 - `MediaDeck/Voice.cpp` captures and transcribes on its own task. Start capture only on the mic tap and stop it on send, cancel, or the 10-second limit. Send the clip only to Groq.
