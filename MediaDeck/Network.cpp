@@ -350,6 +350,7 @@ bool queueControl(const String& player, Control control, int value) {
 
 int commandResult() { return result.exchange(0); }
 void networkDisplaySleep(bool sleep) { displaySleeping.store(sleep); }
+int wifiRssi() { return WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0; }
 
 extern void sendDisplayStatus();
 extern void sendDisplayState();

@@ -20,13 +20,15 @@ constexpr int BrightnessLeft = 36, BrightnessRight = 284, BrightnessY = 130;
 constexpr int BrightnessHitTop = 100, BrightnessHitBottom = 156;
 constexpr uint32_t Base = 0x101320, Panel = 0x1C2134, Button = 0x2B344C;
 constexpr uint32_t White = 0xF5F5FF, Muted = 0xB0BBD1, Dim = 0x717E97;
-constexpr uint32_t Ice = 0xB6C7FF, Gold = 0xFFD194, Green = 0x44DC84;
+constexpr uint32_t Ice = 0xB6C7FF, Gold = 0xFFD194, Green = 0x44DC84, SpotifyGreen = 0x1ED760;
+constexpr int TopBarRight = 269;
+constexpr uint32_t VolumeOpenMs = 5000;
 
 enum class Icon { Play, Pause, Back, Forward, Sound, Silent, Heart, Note };
 enum class Local {
   None, PreviousDevice, NextDevice, Spotify, LocalDevices, SpotifyTab,
   SpotifyItem, SpotifyPage, SpotifyLink, SpotifyDevice,
-  OpenSettings, CloseSettings, BrightnessSlider, BrightnessPreset,
+  OpenSettings, CloseSettings, BrightnessSlider, BrightnessPreset, VolumeToggle,
   SearchOpen, SearchEdit, SearchMic, SearchKey, SearchSubmit, SearchMore
 };
 struct Hit {
@@ -72,7 +74,7 @@ String focus;
 std::vector<const Player*> devices;
 size_t selected = 0;
 bool pending = false;
-uint32_t drawn = 0, feedbackUntil = 0;
+uint32_t drawn = 0, feedbackUntil = 0, volumeOpenUntil = 0;
 Connection lastConnection = Connection::Setup;
 
 bool connected() {
@@ -369,16 +371,56 @@ void timeline(const Player& p) {
   }
 }
 
-void switcher() {
-  if (devices.size() < 2) return;
-  canvas.fillSmoothRoundRect(188, 9, 74, 29, 11, Button);
-  center(String(selected + 1) + "/" + String(devices.size()), 225, 16, label(), White);
-  stroke(204, 19, 200, 23, Ice);
-  stroke(200, 23, 204, 27, Ice);
-  stroke(245, 19, 249, 23, Ice);
-  stroke(249, 23, 245, 27, Ice);
-  localHit(187, 0, 38, 39, Local::PreviousDevice);
-  localHit(225, 0, 39, 39, Local::NextDevice);
+// Draws the receiver switcher ending at the right edge and returns its left edge.
+int switcher(int right) {
+  if (devices.size() < 2) return right;
+  constexpr int width = 66;
+  const int x = right - width;
+  canvas.fillSmoothRoundRect(x, 9, width, 29, 11, Button);
+  center(String(selected + 1) + "/" + String(devices.size()), x + width / 2, 16, label(), White);
+  stroke(x + 13, 19, x + 9, 23, Ice);
+  stroke(x + 9, 23, x + 13, 27, Ice);
+  stroke(x + width - 13, 19, x + width - 9, 23, Ice);
+  stroke(x + width - 9, 23, x + width - 13, 27, Ice);
+  localHit(x - 1, 0, width / 2 + 1, 39, Local::PreviousDevice);
+  localHit(x + width / 2, 0, width / 2 + 1, 39, Local::NextDevice);
+  return x;
+}
+
+void arc(float cx, float cy, float radius, float from, float to, float width, uint32_t color) {
+  constexpr int Steps = 10;
+  float previousX = 0, previousY = 0;
+  for (int i = 0; i <= Steps; ++i) {
+    const float angle = (from + (to - from) * i / Steps) * PI / 180;
+    const float x = cx + radius * cosf(angle), y = cy - radius * sinf(angle);
+    if (i) canvas.drawWideLine(previousX, previousY, x, y, width / 2, color);
+    previousX = x;
+    previousY = y;
+  }
+}
+
+void spotifyLogo(int x, int y) {
+  canvas.fillSmoothCircle(x, y, 13, SpotifyGreen);
+  arc(x, y + 7.5f, 13, 52, 128, 2.7f, Base);
+  arc(x, y + 9.5f, 10, 54, 126, 2.3f, Base);
+  arc(x, y + 11.5f, 7.5f, 57, 123, 1.9f, Base);
+}
+
+// Phone-style signal bars. No filled bar means the display is offline.
+void wifiBars(int x, int bottom) {
+  const int rssi = wifiRssi();
+  const int level = !rssi ? 0 : rssi >= -55 ? 4 : rssi >= -65 ? 3 : rssi >= -75 ? 2 : 1;
+  for (int bar = 0; bar < 4; ++bar) {
+    const int height = 5 + bar * 3;
+    canvas.fillSmoothRoundRect(x + bar * 4, bottom - height, 3, height, 1, bar < level ? White : 0x465068);
+  }
+}
+
+// Icon-only volume button. The level appears in the popover it opens.
+void volumeButton(const Player& p, int x, bool open) {
+  canvas.fillSmoothRoundRect(x, 9, 34, 29, 10, open ? Ice : Button);
+  icon(p.muted ? Icon::Silent : Icon::Sound, x + 17, 23, open ? Base : White);
+  localHit(x - 2, 0, 38, 39, Local::VolumeToggle);
 }
 
 bool spotifySource(const Player& p) {
@@ -422,10 +464,8 @@ const Player* spotifyRenderer() {
   return match;
 }
 
-void full(const Player& p, const Player& playback) {
+void full(const Player& p, const Player& playback, const Player* volumePanel) {
   const bool art = drawBackdrop(p);
-  text(p.name, 17, 15, devices.size() > 1 ? 92 : 171, label(), Ice);
-  switcher();
 
   const String title = spotifySource(p) && playback.title.isEmpty() ? "Now playing" : track(playback);
   String source = p.source == title || spotifySource(p) ? "" : p.source;
@@ -433,16 +473,12 @@ void full(const Player& p, const Player& playback) {
     if (!source.isEmpty()) source += " / ";
     source += stateLabel(p);
   }
-  const Player& volumePlayer = (p.controls & (Volume | Mute)) ? p : playback;
-  const bool volume = volumePlayer.controls & (Volume | Mute);
   if (!source.isEmpty()) {
-    const int width = volume ? 96 : 279;
+    const int width = volumePanel ? 96 : 279;
     canvas.setFont(&fonts::DejaVu12);
     if (art) glass(11, 39, std::min(width, int(canvas.textWidth(source))) + 14, 26, 8);
     text(source, 18, 44, width, &fonts::DejaVu12, White);
   }
-  if (volume) volumeButtons(volumePlayer, 39, art);
-
   const int detailY = titleLines(title);
   if (!playback.detail.isEmpty()) text(playback.detail, 17, detailY, 288, label(), Muted);
   if (p.state == "idle") text("Waiting for playback", 17, 130, 285, label(), Muted);
@@ -456,6 +492,11 @@ void full(const Player& p, const Player& playback) {
   roundButton(playback, 222, 207, 22, Icon::Forward, Next, 0, false, spotifySource(p));
   roundButton(playback, 284, 207, 22, Icon::Heart, Like);
   timeline(playback);
+  if (volumePanel) {
+    // An opaque popover with an outline, drawn last so it sits above the title.
+    canvas.fillSmoothRoundRect(119, 41, 190, 46, 13, Button);
+    volumeButtons(*volumePanel, 42, false);
+  }
 }
 
 void empty() {
@@ -476,16 +517,23 @@ void empty() {
   center(detail, 160, 151, label(), Muted);
 }
 
-void spotifyShortcut() {
-  const int x = devices.size() > 1 ? 114 : 192;
-  canvas.fillSmoothRoundRect(x, 9, 70, 29, 10, Button);
-  center("Spotify", x + 35, 16, &fonts::DejaVu12, Green);
-  localHit(x - 2, 0, 73, 39, Local::Spotify);
+// Wi-Fi and receiver name on the left; switcher, Spotify, volume and settings on the right.
+void topBar(const Player* local, const Player* volumePlayer, bool volumeOpen) {
+  wifiBars(14, 30);
+  int right = TopBarRight;
+  if (volumePlayer) {
+    volumeButton(*volumePlayer, right - 34, volumeOpen);
+    right -= 38;
+  }
+  spotifyLogo(right - 14, 23);
+  localHit(right - 31, 0, 33, 39, Local::Spotify);
+  right = switcher(right - 32);
+  if (local) text(local->name, 35, 15, right - 37, label(), Ice);
 }
 
 void settingsShortcut() {
-  constexpr int x = 288, y = 23;
-  canvas.fillSmoothRoundRect(268, 9, 40, 29, 10, Button);
+  constexpr int x = 290, y = 23;
+  canvas.fillSmoothRoundRect(272, 9, 36, 29, 10, Button);
   for (int tooth = 0; tooth < 8; ++tooth) {
     const float angle = tooth * PI / 4;
     const float dx = cosf(angle), dy = sinf(angle);
@@ -494,7 +542,7 @@ void settingsShortcut() {
   }
   canvas.fillSmoothCircle(x, y, 8, Ice);
   canvas.fillSmoothCircle(x, y, 4, Button);
-  localHit(264, 0, 56, 39, Local::OpenSettings);
+  localHit(270, 0, 50, 39, Local::OpenSettings);
 }
 
 void applyBrightness() {
@@ -1014,14 +1062,17 @@ void render() {
     return;
   }
 
-  if (!local) empty();
-  else {
-    const bool match = localSpotify && local == renderer &&
-                       !spotify->player.title.isEmpty() &&
-                       (local->title.isEmpty() || sameSpotifyTrack(*local, spotify->player));
-    full(*local, match ? spotify->player : *local);
+  const Player* playback = local;
+  if (local && localSpotify && local == renderer && !spotify->player.title.isEmpty() &&
+      (local->title.isEmpty() || sameSpotifyTrack(*local, spotify->player))) {
+    playback = &spotify->player;
   }
-  spotifyShortcut();
+  const Player* volumePlayer = local && (local->controls & (Volume | Mute)) ? local : playback;
+  if (volumePlayer && !(volumePlayer->controls & (Volume | Mute))) volumePlayer = nullptr;
+  const bool volumeOpen = volumePlayer && int32_t(volumeOpenUntil - millis()) > 0;
+  if (!local) empty();
+  else full(*local, *playback, volumeOpen ? volumePlayer : nullptr);
+  topBar(local, volumePlayer, volumeOpen);
   settingsShortcut();
   searchShortcut();
 
@@ -1041,6 +1092,7 @@ void changeDevice(int direction) {
   if (devices.size() < 2 || !connected()) return;
   const size_t count = devices.size();
   focus = devices[(selected + count + direction) % count]->id;
+  volumeOpenUntil = 0;
   render();
 }
 
@@ -1057,7 +1109,9 @@ void tap(int x, int y) {
     } else if (hit.local != Local::None) {
       const auto action = hit.local;
       const int index = hit.value;
-      if (action == Local::OpenSettings) {
+      if (action == Local::VolumeToggle) {
+        volumeOpenUntil = int32_t(volumeOpenUntil - millis()) > 0 ? 0 : millis() + VolumeOpenMs;
+      } else if (action == Local::OpenSettings) {
         showingSettings = true;
       } else if (action == Local::CloseSettings) {
         saveBrightness();
@@ -1142,6 +1196,8 @@ void tap(int x, int y) {
       if (hit.control == Seek) {
         value = lroundf(hit.player->duration * std::clamp(float(x - ProgressLeft) / ProgressWidth, 0.0f, 1.0f));
       }
+      // Each volume or mute tap keeps the popover open a little longer.
+      if (hit.control == Volume || hit.control == Mute) volumeOpenUntil = millis() + VolumeOpenMs;
       if (hit.player->kind == "spotify") {
         spotifyPending = hit.control == Like ? spotifyToggleTrack(spotify->trackUri) :
                          spotifyControl(hit.player->id, hit.control, value);

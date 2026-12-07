@@ -1,8 +1,10 @@
 # Media Deck for M5Stack CoreS3
 
-Media Deck is a 320 × 240 touchscreen remote for playback on your local network. One receiver fills the display, with a playing receiver selected by default. When more than one receiver is available, swipe left or right, or use the arrows in the top-right corner to switch. A manual selection stays visible while the receiver is available.
+Media Deck is a 320 × 240 touchscreen remote for playback on your local network. One receiver fills the display, with a playing receiver selected by default. When more than one receiver is available, swipe left or right, or use the arrows in the top bar to switch. A manual selection stays visible while the receiver is available.
 
-Artwork fills the display behind a dark gradient. The large title can wrap onto two lines. Elapsed time and time remaining appear when the receiver supplies reliable timing. The progress bar is touch-seekable when the receiver also supports seeking. Each player exposes the play, pause, track skip, volume, and mute controls available for its current source. A heart appears for Google Cast apps that advertise a Like action. Volume steps are 5 percentage points.
+Artwork fills the display behind a dark gradient. The large title can wrap onto two lines. Elapsed time and time remaining appear when the receiver supplies reliable timing. The progress bar is touch-seekable when the receiver also supports seeking. Each player exposes the play, pause, and track skip controls available for its current source. A heart appears for Google Cast apps that advertise a Like action.
+
+The top bar shows Wi-Fi signal bars on the left, like a phone's signal indicator, followed by the receiver name. On the right are the receiver switcher, the Spotify logo, a speaker button, and the gear. Tap the Spotify logo to open Spotify. When the receiver supports volume or mute, tap the speaker button to show mute, **−**, the level, and **+**. Volume steps are 5 percentage points. The controls hide again 5 seconds after the last volume tap.
 
 Tap the gear on the main screen to adjust display brightness. Drag the slider for a live preview, or use **Dim**, **Default**, or **Max**. The CoreS3 remembers brightness after a restart.
 
@@ -37,7 +39,7 @@ The display uses antialiased Atkinson Hyperlegible glyphs and smooth control out
 
 ## Spotify on the CoreS3
 
-Tap **Spotify → Devices** to see available Spotify Connect outputs for the linked account. The list refreshes automatically while open. Tap a device to select it and transfer any active session. When you haven't selected an output, a playlist or saved track starts on the active device or the only available device. If there are multiple idle devices, choose one first.
+Tap the Spotify logo, then **Devices**, to see available Spotify Connect outputs for the linked account. The list refreshes automatically while open. Tap a device to select it and transfer any active session. When you haven't selected an output, a playlist or saved track starts on the active device or the only available device. If there are multiple idle devices, choose one first.
 
 Selecting a playlist starts its Spotify context. Selecting a saved track plays it and the tracks after it on the current page. Tap the heart to add the track to Liked Songs. A green heart means it is saved. Tap it again to remove the track. Tap the artwork or its **QR code** button on the **Playing** screen to open the current track's Spotify link as a QR code. Spotify audio plays on the chosen Connect output.
 
