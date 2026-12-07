@@ -205,3 +205,21 @@ int httpsText(const String& url, const char* method, const String& body, const S
   BoundedString sink(text, MaxResponse);
   return http.writeToStream(&sink) >= 0 ? code : 0;
 }
+
+int httpsTranscribe(uint8_t* body, size_t size, const String& contentType, const String& key, String& response) {
+  NetworkClientSecure tls;
+  tls.setCACertBundle(rootca_crt_bundle_start, rootca_crt_bundle_end - rootca_crt_bundle_start);
+  tls.setHandshakeTimeout(5);
+  HTTPClient http;
+  http.setConnectTimeout(3000);
+  http.setTimeout(12000);
+  if (!http.begin(tls, "https://api.groq.com/openai/v1/audio/transcriptions")) return 0;
+  http.addHeader("Authorization", "Bearer " + key);
+  http.addHeader("Content-Type", contentType);
+  const int code = http.sendRequest("POST", body, size);
+  if (code != 200) return code;
+  constexpr int MaxTranscript = 4096;
+  if (http.getSize() > MaxTranscript) return 0;
+  BoundedString sink(response, MaxTranscript);
+  return http.writeToStream(&sink) >= 0 ? code : 0;
+}

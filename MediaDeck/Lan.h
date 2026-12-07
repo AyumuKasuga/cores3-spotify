@@ -33,3 +33,4 @@ bool httpText(const String& url, const String& body, const String& action, Strin
 
 int httpsText(const String& url, const char* method, const String& body, const String& contentType,
               const String& bearer, String& text, int& retryAfter);
+int httpsTranscribe(uint8_t* body, size_t size, const String& contentType, const String& key, String& response);

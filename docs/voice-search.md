@@ -1,6 +1,6 @@
 # Voice and catalog search
 
-Research checked December 7, 2026. This is a proposed design. Speech recognition quality and latency still need a live test on the CoreS3.
+Research checked December 7, 2026. The firmware implements the mixed search view and the Groq recording flow. Hardware checks covered typed input, all four result types, scrolling, and pagination with fixture results. Spotify responded to live catalog search with a rate limit of roughly two and a half hours. Live catalog playback and transcription still need a device check once Spotify's cooldown expires and a Groq key is configured.
 
 ## Speech provider
 
@@ -27,7 +27,7 @@ The CoreS3 has dual microphones and can capture the audio locally. Espressif Mul
 - Fetch Spotify `GET /v1/search` with `track,artist,album,playlist` and start with `limit=4` per type. Merge the returned lists on the CoreS3. Rank exact names and title-plus-artist matches first, then use query word matches and Spotify's order within each type. Near the end of the list, fetch the next offset, deduplicate by URI, and append the new ranked results while keeping the visible rows in place. The API caps each type at 10 results per request. [Spotify Search](https://developer.spotify.com/documentation/web-api/reference/search)
 - Reuse Media Deck's existing Spotify session and output selection. Play a selected song URI directly, or use an album, artist, or playlist URI as the playback context. Artist details can show releases from the artist albums endpoint. Development Mode has no artist top-tracks endpoint and exposes playlist items only for playlists the user owns or collaborates on. Other playlists can still be shown from search and offered as a playable context where Spotify permits it. [Playback API](https://developer.spotify.com/documentation/web-api/reference/start-a-users-playback) · [Artist albums](https://developer.spotify.com/documentation/web-api/reference/get-an-artists-albums) · [Development Mode restrictions](https://developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide)
 
-## First implementation milestones
+## Hardware checks
 
-1. Build text search and verify mixed ranking, scroll-to-load, and playback routing on the CoreS3.
-2. Add tap-to-record and verify second-tap send, automatic send at 10 seconds, and a single upload when the tap and timeout coincide. Compare Turbo with full Whisper on real CoreS3 clips. Measure time from send to results and how often the intended item appears in the first four results. Include short titles, unusual names, relevant languages, silence, and background audio from the JBL.
+1. Verify mixed ranking, scroll-to-load, and playback routing on the CoreS3.
+2. With a Groq key configured, verify second-tap send, automatic send at 10 seconds, and a single upload when the tap and timeout coincide. Compare Turbo with full Whisper on real CoreS3 clips. Measure time from send to results and how often the intended item appears in the first four results. Include short titles, unusual names, relevant languages, silence, and background audio from the JBL.

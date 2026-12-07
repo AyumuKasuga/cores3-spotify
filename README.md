@@ -49,6 +49,18 @@ Open the link printed by the script and approve the requested permissions. Copy 
 
 To unlink, run the same script with `--forget` in place of the Client ID option. You can also revoke access in your [Spotify account's Apps page](https://www.spotify.com/account/apps/).
 
+## Search Spotify
+
+Open Spotify on the CoreS3 and tap the magnifying glass in the lower-left corner of **Playing**. Tap the query field to type. Scroll through the mixed results and tap a song, album, artist, or playlist to play it on the selected output.
+
+For voice search, create a key from the [Groq API keys page](https://console.groq.com/keys). With the CoreS3 connected over USB, run the command below with its serial port and enter the key at the hidden prompt. The firmware stores the key on the CoreS3.
+
+```sh
+python3 scripts/provision-voice.py /dev/cu.usbmodem101
+```
+
+Tap the microphone to start recording. Tap it again to send, or wait for the **10-second** countdown to finish. The CoreS3 sends the clip directly to Groq and searches Spotify with the transcript. Tap the query field to correct the text and search again. Use `--forget` with the setup command to remove the Groq key.
+
 ## Maintainer notes
 
 See [AGENTS.md](AGENTS.md) for the code map, hardware checks, and milestone commit workflow.

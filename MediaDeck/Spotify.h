@@ -2,13 +2,13 @@
 
 #include "Deck.h"
 
-enum class SpotifyPage { NowPlaying, Playlists, LikedSongs, Devices };
+enum class SpotifyPage { NowPlaying, Playlists, LikedSongs, Devices, Search };
 enum class SpotifyStatus { Unlinked, Loading, Ready, ChooseDevice, Limited, Offline, SignIn };
 enum class SpotifyOutputs { Unknown, Empty, Available };
 enum class SpotifyResult { None, Success, Failed, Saved, Removed };
 
 struct SpotifyItem {
-  String name, subtitle, uri;
+  String name, subtitle, uri, type, artUrl;
 };
 
 struct SpotifyDevice {
@@ -27,10 +27,13 @@ struct SpotifyFrame {
   bool saved = false;
   bool savedKnown = false;
   bool more = false;
+  bool searching = false;
+  uint32_t searchRetryAt = 0;
   int offset = 0;
-  String trackUri, spotifyLink;
+  String trackUri, spotifyLink, searchQuery;
 #ifdef MEDIADECK_DIAGNOSTICS
   int controlStatus = 0;
+  int searchStatus = 0;
 #endif
 };
 
@@ -42,6 +45,8 @@ void spotifyWatchLocal(bool watch);
 void spotifyWatchOutputs(bool watch);
 SpotifyOutputs spotifyOutputs();
 bool spotifyPlayItem(const String& uri);
+bool spotifySearch(const String& query);
+bool spotifyMoreSearch();
 bool spotifySelectDevice(const String& id);
 bool spotifyControl(const String& playerId, Control control, int value);
 bool spotifyToggleTrack(const String& uri);

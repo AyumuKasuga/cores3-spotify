@@ -11,9 +11,10 @@
 
 namespace {
 constexpr int ItemsPerPage = 4;
+constexpr int SearchLimit = 96;
 constexpr char Api[] = "https://api.spotify.com/v1";
 constexpr char TokenUrl[] = "https://accounts.spotify.com/api/token";
-enum class RequestKind { Open, Close, PlayItem, SelectDevice, Control, ToggleTrack };
+enum class RequestKind { Open, Close, PlayItem, SelectDevice, Control, ToggleTrack, Search, MoreSearch };
 
 struct Request {
   RequestKind kind;
@@ -50,6 +51,35 @@ bool validUri(const String& uri, const char* type) {
   if (!uri.startsWith(prefix) || uri.length() != prefix.length() + 22) return false;
   for (size_t i = prefix.length(); i < uri.length(); ++i) if (!isalnum(uint8_t(uri[i]))) return false;
   return true;
+}
+
+String searchWords(const String& value) {
+  String words;
+  for (const unsigned char ch : value) {
+    if (ch >= 128 || isalnum(ch)) words += char(ch >= 128 ? ch : tolower(ch));
+    else if (!words.isEmpty() && !words.endsWith(" ")) words += ' ';
+  }
+  words.trim();
+  return words;
+}
+
+int searchScore(const SpotifyItem& item, const String& query) {
+  const String name = searchWords(item.name);
+  const String combined = name + " " + searchWords(item.subtitle);
+  if (name == query) return 100;
+  if (combined == query) return 95;
+  if (name.startsWith(query + " ")) return 80;
+  if (combined.indexOf(query) >= 0) return 65;
+  int score = 0;
+  for (unsigned start = 0; start < query.length();) {
+    const int space = query.indexOf(' ', start);
+    const unsigned end = space < 0 ? query.length() : unsigned(space);
+    const String word = query.substring(start, end);
+    if (name.indexOf(word) >= 0) score += 3;
+    else if (combined.indexOf(word) >= 0) ++score;
+    start = end + 1;
+  }
+  return std::min(score, 60);
 }
 
 bool validClientId(const String& value) {
@@ -105,15 +135,16 @@ class Spotify {
  private:
   Account account;
   SpotifyFrame view;
-  String access;
+  String access, query;
   bool active = false;
   uint32_t expiry = 0, rateLimitUntil = 0, nextPoll = 0, positionAt = 0, savedRetry = 0;
-  uint32_t nextDevices = 0;
+  uint32_t nextDevices = 0, searchRateLimitUntil = 0;
 
   bool token();
   int api(const char* method, const String& path, const String& payload, JsonDocument& out);
   void nowPlaying();
   void library();
+  void search(bool more);
   bool discoverDevices();
   bool selectDevice(const String& id);
   bool playItem(const String& uri);
@@ -135,7 +166,7 @@ bool Spotify::token() {
   int retry;
   const int status = httpsText(TokenUrl, "POST", form, "application/x-www-form-urlencoded", "", body, retry);
   if (status == 429) {
-    rateLimitUntil = millis() + std::clamp(retry, 2, 3600) * 1000;
+    rateLimitUntil = millis() + std::clamp(retry, 2, 86400) * 1000;
     view.status = SpotifyStatus::Limited;
     return false;
   }
@@ -168,11 +199,14 @@ int Spotify::api(const char* method, const String& path, const String& payload, 
     view.status = SpotifyStatus::Offline;
     return 0;
   }
-  if (rateLimitUntil && int32_t(rateLimitUntil - millis()) > 0) {
+  const bool catalogSearch = path.startsWith("/search?");
+  const uint32_t now = millis();
+  if ((rateLimitUntil && int32_t(rateLimitUntil - now) > 0) ||
+      (catalogSearch && searchRateLimitUntil && int32_t(searchRateLimitUntil - now) > 0)) {
     view.status = SpotifyStatus::Limited;
     return 429;
   }
-  if (!token()) return 0;
+  if (!token()) return view.status == SpotifyStatus::Limited ? 429 : 0;
   String body;
   int retry;
   const int status = httpsText(String(Api) + path, method, payload,
@@ -181,7 +215,8 @@ int Spotify::api(const char* method, const String& path, const String& payload, 
     access = "";
     view.status = SpotifyStatus::SignIn;
   } else if (status == 429) {
-    rateLimitUntil = millis() + std::clamp(retry, 2, 3600) * 1000;
+    auto& until = catalogSearch ? searchRateLimitUntil : rateLimitUntil;
+    until = millis() + std::clamp(retry, 2, 86400) * 1000;
     view.status = SpotifyStatus::Limited;
   } else if (status <= 0 || status >= 500) {
     view.status = SpotifyStatus::Offline;
@@ -337,9 +372,64 @@ void Spotify::library() {
   view.status = SpotifyStatus::Ready;
 }
 
+void Spotify::search(bool more) {
+  if (view.page != SpotifyPage::Search || query.isEmpty() || (more && !view.more)) return;
+  view.searching = true;
+  publish(view);
+  const String parameters = "/search?q=" + encode(query) + "&limit=" + String(ItemsPerPage) +
+                            "&offset=" + String(view.offset);
+  JsonDocument data;
+  const int status = api("GET", parameters + "&type=track%2Calbum%2Cartist%2Cplaylist", "", data);
+#ifdef MEDIADECK_DIAGNOSTICS
+  view.searchStatus = status;
+#endif
+  view.searchRetryAt = 0;
+  if (status == 429) {
+    view.searchRetryAt = searchRateLimitUntil &&
+                         (!rateLimitUntil || int32_t(searchRateLimitUntil - rateLimitUntil) >= 0) ?
+                         searchRateLimitUntil : rateLimitUntil;
+  }
+  if (status == 200) {
+    std::vector<std::pair<int, SpotifyItem>> results;
+    const String words = searchWords(query);
+    bool next = false;
+    for (const char* type : {"track", "album", "artist", "playlist"}) {
+      const String group = String(type) + "s";
+      const auto page = data[group].as<JsonObjectConst>();
+      next |= !page["next"].isNull();
+      for (JsonVariantConst item : page["items"].as<JsonArrayConst>()) {
+        const String uri = item["uri"] | "";
+        const String name = item["name"] | "";
+        if (name.isEmpty() || !validUri(uri, type)) continue;
+        if (std::any_of(view.items.begin(), view.items.end(),
+                        [&](const auto& earlier) { return earlier.uri == uri; })) continue;
+        const bool track = !strcmp(type, "track");
+        const auto images = (track ? item["album"]["images"] : item["images"]).as<JsonArrayConst>();
+        String thumb;
+        for (auto image : images) thumb = image["url"] | thumb;
+        SpotifyItem result{name, item["artists"][0]["name"] | (item["owner"]["display_name"] | ""),
+                           uri, type, thumb};
+        results.emplace_back(searchScore(result, words), std::move(result));
+      }
+    }
+    std::stable_sort(results.begin(), results.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    for (auto& result : results) {
+      if (view.items.size() >= SearchLimit) break;
+      view.items.push_back(std::move(result.second));
+    }
+    view.offset += ItemsPerPage;
+    view.more = next && view.items.size() < SearchLimit;
+    view.status = SpotifyStatus::Ready;
+  } else if (view.status == SpotifyStatus::Ready) {
+    view.status = SpotifyStatus::Offline;
+  }
+  view.searching = false;
+  publish(view);
+}
+
 bool Spotify::playItem(const String& uri) {
-  const bool playlist = validUri(uri, "playlist");
-  if (!(playlist || validUri(uri, "track")) || !discoverDevices()) return false;
+  const bool context = validUri(uri, "playlist") || validUri(uri, "album") || validUri(uri, "artist");
+  if (!(context || validUri(uri, "track")) || !discoverDevices()) return false;
   auto target = std::find_if(view.devices.begin(), view.devices.end(), [&](const auto& device) {
     return view.selectedDevice.isEmpty() ? device.active : device.id == view.selectedDevice;
   });
@@ -351,7 +441,8 @@ bool Spotify::playItem(const String& uri) {
     return false;
   }
   JsonDocument args, response;
-  if (playlist) args["context_uri"] = uri;
+  if (context) args["context_uri"] = uri;
+  else if (view.page == SpotifyPage::Search) args["uris"].to<JsonArray>().add(uri);
   else {
     auto tracks = args["uris"].to<JsonArray>();
     bool starting = false;
@@ -442,11 +533,27 @@ void Spotify::handle(const Request& request) {
     active = true;
     view.page = request.page;
     view.offset = request.value;
-    view.status = account.id.isEmpty() ? SpotifyStatus::Unlinked : SpotifyStatus::Loading;
+    view.status = account.id.isEmpty() ? SpotifyStatus::Unlinked :
+                  request.page == SpotifyPage::Search ? SpotifyStatus::Ready : SpotifyStatus::Loading;
     view.items.clear();
     view.more = false;
+    view.searching = false;
+    if (request.page == SpotifyPage::Search) {
+      view.searchQuery = query = "";
+      view.searchRetryAt = 0;
+    }
     publish(view);
     nextPoll = 0;
+  } else if (request.kind == RequestKind::Search || request.kind == RequestKind::MoreSearch) {
+    if (request.kind == RequestKind::Search) {
+      active = true;
+      view.page = SpotifyPage::Search;
+      view.items.clear();
+      view.offset = 0;
+      view.more = false;
+      view.searchQuery = query = request.uri;
+    }
+    search(request.kind == RequestKind::MoreSearch);
   } else {
     SpotifyResult result;
     if (request.kind == RequestKind::ToggleTrack) {
@@ -483,7 +590,8 @@ void Spotify::loop() {
       nextDevices = 0;
     }
     wasWatchingOutputs = checkOutputs;
-    if ((active || watch) && (!nextPoll || int32_t(millis() - nextPoll) >= 0)) {
+    if ((active || watch) && view.page != SpotifyPage::Search &&
+        (!nextPoll || int32_t(millis() - nextPoll) >= 0)) {
       if (view.page == SpotifyPage::NowPlaying) nowPlaying();
       else if (view.page == SpotifyPage::Devices) discoverDevices();
       else library();
@@ -527,6 +635,11 @@ SpotifyOutputs spotifyOutputs() { return outputs.load(); }
 bool spotifyPlayItem(const String& uri) {
   return enqueue({RequestKind::PlayItem, SpotifyPage::NowPlaying, 0, Play, uri});
 }
+bool spotifySearch(const String& query) {
+  return !query.isEmpty() && query.length() <= 160 &&
+         enqueue({RequestKind::Search, SpotifyPage::Search, 0, Play, query});
+}
+bool spotifyMoreSearch() { return enqueue({RequestKind::MoreSearch}); }
 bool spotifySelectDevice(const String& id) {
   return enqueue({RequestKind::SelectDevice, SpotifyPage::Devices, 0, Play, id});
 }

@@ -2,6 +2,7 @@
 #include "LocalArt.h"
 #include "Upnp.h"
 #include "Spotify.h"
+#include "Voice.h"
 
 #include <ArduinoJson.h>
 #include <ESPmDNS.h>
@@ -352,6 +353,7 @@ extern void sendDisplayState();
 extern void sendDisplayFrame();
 extern void simulateDisplayTap(int x, int y);
 extern void simulateDisplaySwipe(int startX, int endX);
+extern void simulateDisplayDrag(int startY, int endY);
 #endif
 
 void pollSerial() {
@@ -375,9 +377,15 @@ void pollSerial() {
       } else if (serialLine.startsWith("SWIPE ")) {
         int start, end;
         if (sscanf(serialLine.c_str(), "SWIPE %d %d", &start, &end) == 2) simulateDisplaySwipe(start, end);
+      } else if (serialLine.startsWith("DRAG ")) {
+        int start, end;
+        if (sscanf(serialLine.c_str(), "DRAG %d %d", &start, &end) == 2) simulateDisplayDrag(start, end);
       }
 #endif
-      else if (serialLine.startsWith("SPOTIFY ")) {
+      else if (serialLine.startsWith("VOICE ")) {
+        const bool ok = saveVoiceKey(serialLine.substring(6));
+        Serial.println(ok ? "OK VOICE" : "ERR VOICE");
+      } else if (serialLine.startsWith("SPOTIFY ")) {
         const bool ok = serialLine == "SPOTIFY FORGET" ? forgetSpotifyLogin() :
                         saveSpotifyLogin(serialLine.substring(8));
         serialLine = "";
