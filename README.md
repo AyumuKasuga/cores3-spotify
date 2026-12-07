@@ -5,10 +5,10 @@ Media Deck turns an M5Stack CoreS3 into a standalone touchscreen remote for musi
 | Now playing | Volume popover | Spotify view |
 | --- | --- | --- |
 | <img src="docs/screenshots/home.png" width="260" alt="Fullscreen artwork player with title, artist, progress and playback controls"> | <img src="docs/screenshots/volume.png" width="260" alt="Volume popover open below the top bar"> | <img src="docs/screenshots/spotify.png" width="260" alt="Spotify Playing page with cover, output name and volume"> |
-| **Search keyboard** | **Search results** | **Settings** |
-| <img src="docs/screenshots/keyboard.png" width="260" alt="On-screen keyboard with a search query and microphone button"> | <img src="docs/screenshots/search.png" width="260" alt="Spotify catalog search results"> | <img src="docs/screenshots/settings.png" width="260" alt="Brightness settings"> |
+| **Search keyboard** | **Search results** | **Brightness settings** |
+| <img src="docs/screenshots/keyboard.png" width="260" alt="Search keyboard with a typed query, Back, and microphone controls"> | <img src="docs/screenshots/search.png" width="260" alt="Spotify catalog results showing an album, artists, and a playlist"> | <img src="docs/screenshots/settings.png" width="260" alt="Brightness slider and Dim, Default, and Max presets"> |
 
-Screenshots are captured from the device at 2× scale. Album art and track names belong to their respective owners.
+Each screenshot shows the full CoreS3 display at 2× scale. Album art and track names belong to their respective owners.
 
 ## What you need
 
