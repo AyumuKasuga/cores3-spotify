@@ -1,0 +1,54 @@
+# Media Deck for M5Stack CoreS3
+
+Media Deck is a 320 × 240 touchscreen remote for playback on your local network. One receiver fills the display, with a playing receiver selected by default. When more than one receiver is available, swipe left or right, or use the arrows in the top-right corner to switch. A manual selection stays visible while the receiver is available.
+
+Artwork fills the display behind a dark gradient. The large title can wrap onto two lines. Elapsed time and time remaining appear when the receiver supplies reliable timing. The progress bar is touch-seekable when the receiver also supports seeking. Each player exposes the play, pause, track skip, volume, and mute controls available for its current source. A heart appears for Google Cast apps that advertise a Like action. Volume steps are 5 percentage points.
+
+Tap the gear on the main screen to adjust display brightness. Drag the slider for a live preview, or use **Dim**, **Default**, or **Max**. The CoreS3 remembers brightness after a restart.
+
+With Spotify linked, the screen goes into standby after 30 seconds with no local renderer or available Spotify Connect output. The CoreS3 keeps discovery running and wakes when an output appears. Tap the screen to wake it manually.
+
+## Receiver support
+
+The CoreS3 discovers Google Cast and UPnP/DLNA media renderers on the local network and sends supported commands directly over Wi-Fi. It also downloads and renders artwork on the device. Once flashed and provisioned, the display can run with the programming computer disconnected.
+
+- **Google Cast** uses mDNS and Cast V2. Controls depend on the receiver app's advertised capabilities.
+- **UPnP / DLNA** uses SSDP and AVTransport. The JBL Authentics 500 exposes Spotify Connect playback over this interface even when Cast has no media session. Media Deck checks position samples and can estimate elapsed time after an observed track change. Approximate time is marked with a tilde.
+
+When Spotify is linked, the main screen uses Spotify timing and transport controls if the active Spotify device and track match the local renderer. It uses direct LAN volume control when the renderer supports it. Artwork hosted online requires internet access from the display. For HTTPS artwork the firmware synchronizes its clock and uses the ESP32 certificate bundle.
+
+## Build, flash, and provision
+
+Use Espressif ESP32 board package 3.3.5 with M5Unified 0.2.11, M5GFX 0.2.18, and ArduinoJson 7.4.2. Install the board package in Arduino IDE's Boards Manager and place the three unpacked libraries under `.build/libraries/`. The build uses the Arduino IDE CLI and the Arduino data directory on macOS by default. Set `ARDUINO_CLI` and `ARDUINO_TOOLCHAIN_DATA` to point to a different CLI or data directory.
+
+```sh
+scripts/firmware build
+scripts/firmware flash /dev/cu.usbmodem101
+python3 scripts/provision-media.py /dev/cu.usbmodem101
+```
+
+For a new checkout, copy `.env.example` to `.env` and set `WIFI_SSID` and `WIFI_PASSWORD`. The USB provisioner uses Python's standard library. Use a 2.4 GHz network that can reach the receivers. Multicast discovery requires the devices to be on the same local network.
+
+For display development, use the `media-diagnostics` build and flash target to enable USB screenshots and simulated touch. The normal `media` firmware leaves USB provisioning and status available.
+
+The display uses antialiased Atkinson Hyperlegible glyphs and smooth control outlines. See the [font license](MediaDeck/fonts/OFL.txt).
+
+## Spotify on the CoreS3
+
+Tap **Spotify → Devices** to see available Spotify Connect outputs for the linked account. The list refreshes automatically while open. Tap a device to select it and transfer any active session. When you haven't selected an output, a playlist or saved track starts on the active device or the only available device. If there are multiple idle devices, choose one first.
+
+Selecting a playlist starts its Spotify context. Selecting a saved track plays it and the tracks after it on the current page. Tap the heart to add the track to Liked Songs. A green heart means it is saved. Tap it again to remove the track. Tap the artwork or its **QR code** button on the **Playing** screen to open the current track's Spotify link as a QR code. Spotify audio plays on the chosen Connect output.
+
+To link the display, create a **Web API** app in the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) with a Premium account. Add the exact redirect URI `http://127.0.0.1:8767/callback` and copy its public Client ID. Then connect the flashed display by USB and run:
+
+```sh
+python3 scripts/authorize-spotify.py /dev/cu.usbmodem101 --client-id YOUR_CLIENT_ID
+```
+
+Open the link printed by the script and approve the requested permissions. Copy the full final browser address into the script's hidden prompt. The loopback page is intentionally unavailable because the script does not open a listening port. Share the redirect URL only with that local prompt. The script sends the refresh token directly over USB and the CoreS3 stores it in its own preferences. The CoreS3 needs internet access to refresh authorization and use the Spotify API after setup.
+
+To unlink, run the same script with `--forget` in place of the Client ID option. You can also revoke access in your [Spotify account's Apps page](https://www.spotify.com/account/apps/).
+
+## Maintainer notes
+
+See [AGENTS.md](AGENTS.md) for the code map, hardware checks, and milestone commit workflow.

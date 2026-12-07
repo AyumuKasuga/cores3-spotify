@@ -1,0 +1,54 @@
+#!/bin/bash
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+cli="${ARDUINO_CLI:-/Applications/Arduino IDE.app/Contents/Resources/app/lib/backend/resources/arduino-cli}"
+board='esp32:esp32:m5stack_cores3:PSRAM=enabled'
+build="$root/.build"
+project=media
+case "${1:-}" in
+  build) project="${2:-media}" ;;
+  flash) project="${3:-media}" ;;
+esac
+case "$project" in
+  media) output="$build/media-qspi"; extra_flags= ;;
+  media-diagnostics)
+    output="$build/media-diagnostics"; extra_flags=-DMEDIADECK_DIAGNOSTICS ;;
+  *) printf 'Unknown project: %s\n' "$project" >&2; exit 2 ;;
+esac
+
+export ARDUINO_DIRECTORIES_DATA="$build/arduino"
+export ARDUINO_DIRECTORIES_DOWNLOADS="$build/downloads"
+export ARDUINO_DIRECTORIES_USER="$build/sketchbook"
+export ARDUINO_BUILD_CACHE_PATH="$build/cache"
+export TMPDIR="$build/tmp"
+
+mkdir -p "$build/arduino" "$build/sketchbook" "$TMPDIR"
+arduino_data="${ARDUINO_TOOLCHAIN_DATA:-$HOME/Library/Arduino15}"
+for item in packages package_index.json package_index.json.sig library_index.json library_index.json.sig; do
+  if [[ ! -e "$build/arduino/$item" && -e "$arduino_data/$item" ]]; then
+    ln -s "$arduino_data/$item" "$build/arduino/$item"
+  fi
+done
+
+case "${1:-}" in
+  build)
+    # This sketch declares everything explicitly. Skip the prototype generator,
+    # whose bundled macOS executable requires Intel or Rosetta.
+    mkdir -p "$build/explicit-prototypes"
+    printf '#!/bin/sh\nexit 0\n' > "$build/explicit-prototypes/ctags"
+    chmod +x "$build/explicit-prototypes/ctags"
+    "$cli" compile --fqbn "$board" --libraries "$build/libraries" \
+      --build-path "$output" \
+      --build-property "compiler.cpp.extra_flags=$extra_flags" \
+      --build-property "runtime.tools.ctags.path=$build/explicit-prototypes" "$root/MediaDeck"
+    ;;
+  flash)
+    "$cli" upload --fqbn "$board" --input-dir "$output" \
+      --port "${2:?USB serial port required}" "$root/MediaDeck"
+    ;;
+  *)
+    printf 'Usage: %s build [PROJECT] | flash PORT [PROJECT]\n' "$0" >&2
+    exit 2
+    ;;
+esac

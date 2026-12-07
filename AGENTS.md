@@ -1,0 +1,25 @@
+# Media Deck maintainer guide
+
+Media Deck is the standalone firmware for the M5Stack CoreS3. It runs discovery, artwork, Spotify control, and the touchscreen on the device. Keep the laptop limited to building, flashing, and one-time USB provisioning.
+
+## Code map
+
+- `MediaDeck/Display.cpp` owns the 320 × 240 UI, touch routing, settings, and screen standby.
+- `MediaDeck/Network.cpp` discovers and polls LAN receivers. `CastLan.cpp` and `Upnp.cpp` handle their protocols.
+- `MediaDeck/Spotify.cpp` handles Spotify authorization, playback state, Connect outputs, and library commands. `Lan.cpp` owns the HTTP transport and `LocalArt.cpp` owns the shared artwork cache.
+- `scripts/firmware` builds and flashes the normal or diagnostic firmware. `scripts/provision-media.py` and `scripts/authorize-spotify.py` configure Wi-Fi and link Spotify over USB.
+
+## Behavior to preserve
+
+- The fullscreen artwork player and Spotify Playing view both route Spotify controls to the matching active session. Use the local receiver for volume when available. Require a unique metadata match when Spotify sends an opaque device name. Never carry progress across tracks.
+- Spotify mutation requests with empty POST or PUT bodies need an explicit zero content length. Accept success throughout the HTTP 2xx range. The heart acts on the displayed track URI and toggles the saved state.
+- Standby requires successful confirmation of no Spotify outputs and no local receiver. Discovery stays active while the screen sleeps. Wake restores the saved brightness.
+- The normal build supports USB `HELLO`, `STATUS`, and `STATE`. Use the `media-diagnostics` target for `FRAME`, `TAP`, and `SWIPE`. Leave the normal build installed after device testing.
+- Wi-Fi credentials live in the ignored `.env`. Spotify refresh tokens live in the CoreS3 preferences. Keep credentials, generated builds, diagnostics, and logs out of Git.
+
+## Verification and Git
+
+1. Use the build commands and dependency versions in [README.md](README.md). Run `scripts/firmware build` for firmware changes and verify affected behavior on the CoreS3 when available. Record what you verified and what remains untested.
+2. Update the README when setup or user-facing behavior changes. Update this guide when architecture, invariants, verification, or maintenance conventions change.
+3. Make a local Git commit as soon as a feature works or a milestone is verified. Stage only changes for that milestone, check `git diff --cached --check`, and use a descriptive commit subject. A task may produce several milestone commits. Leave unrelated user changes unstaged and keep earlier commits intact.
+4. Confirm the commit and report its short hash. Push or publish only when the user asks.

@@ -1,0 +1,50 @@
+#pragma once
+
+#include "Deck.h"
+
+enum class SpotifyPage { NowPlaying, Playlists, LikedSongs, Devices };
+enum class SpotifyStatus { Unlinked, Loading, Ready, ChooseDevice, Limited, Offline, SignIn };
+enum class SpotifyOutputs { Unknown, Empty, Available };
+enum class SpotifyResult { None, Success, Failed, Saved, Removed };
+
+struct SpotifyItem {
+  String name, subtitle, uri;
+};
+
+struct SpotifyDevice {
+  String id, name, type;
+  bool active;
+};
+
+struct SpotifyFrame {
+  SpotifyStatus status = SpotifyStatus::Unlinked;
+  SpotifyPage page = SpotifyPage::NowPlaying;
+  Player player;
+  std::vector<SpotifyItem> items;
+  std::vector<SpotifyDevice> devices;
+  String selectedDevice;
+  uint32_t sampled = 0;
+  bool saved = false;
+  bool savedKnown = false;
+  bool more = false;
+  int offset = 0;
+  String trackUri, spotifyLink;
+#ifdef MEDIADECK_DIAGNOSTICS
+  int controlStatus = 0;
+#endif
+};
+
+void startSpotify();
+SpotifyFrame* nextSpotifyFrame();
+bool spotifyOpen(SpotifyPage page, int offset = 0);
+void spotifyClose();
+void spotifyWatchLocal(bool watch);
+void spotifyWatchOutputs(bool watch);
+SpotifyOutputs spotifyOutputs();
+bool spotifyPlayItem(const String& uri);
+bool spotifySelectDevice(const String& id);
+bool spotifyControl(const String& playerId, Control control, int value);
+bool spotifyToggleTrack(const String& uri);
+SpotifyResult spotifyResult();
+bool saveSpotifyLogin(const String& payload);
+bool forgetSpotifyLogin();

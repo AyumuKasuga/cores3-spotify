@@ -1,0 +1,50 @@
+#pragma once
+
+#include <Arduino.h>
+#include <memory>
+#include <vector>
+
+struct Artwork {
+  uint8_t* bytes = nullptr;
+  size_t size = 0;
+  unsigned width = 0, height = 0;
+  bool png = false;
+  Artwork() = default;
+  Artwork(const Artwork&) = delete;
+  Artwork& operator=(const Artwork&) = delete;
+  ~Artwork() { free(bytes); }
+};
+
+struct Player {
+  String id, name, kind, state, title, source, detail, artKey;
+  int duration = -1, position = -1, volume = -1;
+  bool muted = false, positionEstimated = false;
+  unsigned controls = 0, protocols = 0;
+  std::shared_ptr<const Artwork> art;
+
+  bool active() const {
+    return state == "playing" || state == "paused" || state == "buffering" ||
+           state == "live" || state == "open";
+  }
+};
+
+enum Control : unsigned {
+  Play = 1, Pause = 2, Previous = 4, Next = 8, Seek = 16,
+  Volume = 32, Mute = 64, Like = 256
+};
+
+struct Frame {
+  std::vector<Player> players;
+  uint32_t sampled = 0;
+};
+
+enum class Connection { Setup, Wifi, Error, Synced };
+
+void startDeck();
+void updateDeck();
+void startNetwork();
+void pollSerial();
+Connection connectionStatus();
+Frame* nextFrame();
+bool queueControl(const String& player, Control control, int value = 0);
+int commandResult();
