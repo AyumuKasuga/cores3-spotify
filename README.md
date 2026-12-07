@@ -53,7 +53,7 @@ Spotify can limit Devices, catalog search, library, or playback requests indepen
 
 ## Search Spotify
 
-Open Spotify on the CoreS3 and tap the magnifying glass in the lower-left corner of **Playing**. Tap the query field to type. Scroll through the mixed results and tap a song, album, artist, or playlist to play it on the selected output.
+Tap the magnifying glass in the lower-left corner of the main screen or Spotify's **Playing** screen. Tap the query field to type. Scroll through the mixed results and tap a song, album, artist, or playlist to play it on the selected output. Back returns you to the screen you opened Search from.
 
 For voice search, create a key from the [Groq API keys page](https://console.groq.com/keys). With the CoreS3 connected over USB, run the command below with its serial port and enter the key at the hidden prompt. The firmware stores the key on the CoreS3.
 

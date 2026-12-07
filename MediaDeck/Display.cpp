@@ -58,6 +58,7 @@ SpotifyPage spotifyTab = SpotifyPage::NowPlaying;
 constexpr int SearchTop = 55, SearchRow = 44;
 String searchText, searchDraft;
 bool searchEditing = false, searchNumbers = false, searchBusy = false, searchVoice = false;
+bool searchFromHome = false;
 bool searchDragging = false, searchDragged = false;
 int searchScroll = 0, searchDragStart = 0, searchDragOrigin = 0;
 VoiceStatus lastVoiceStatus = VoiceStatus::Idle;
@@ -633,6 +634,12 @@ void searchGlyph(int x, int y, uint32_t color) {
   stroke(x + 3, y + 3, x + 9, y + 9, color, 1.4f);
 }
 
+void searchShortcut() {
+  canvas.fillSmoothCircle(36, 207, 22, Button);
+  searchGlyph(36, 207, Ice);
+  localHit(11, 182, 50, 50, Local::SearchOpen);
+}
+
 void microphone(int x, int y, uint32_t color) {
   canvas.fillSmoothRoundRect(x - 4, y - 10, 8, 15, 4, color);
   stroke(x - 8, y, x - 8, y + 4, color);
@@ -827,11 +834,7 @@ void spotifyView(const Player* renderer) {
   }
   const auto& view = *spotify;
   const bool ready = view.status == SpotifyStatus::Ready;
-  if (spotifyTab == SpotifyPage::NowPlaying) {
-    canvas.fillSmoothCircle(36, 207, 22, Button);
-    searchGlyph(36, 207, Ice);
-    localHit(11, 182, 50, 50, Local::SearchOpen);
-  }
+  if (spotifyTab == SpotifyPage::NowPlaying) searchShortcut();
   if (!ready && view.status != SpotifyStatus::ChooseDevice) {
     center(spotifyNote(view.status), 160, 109, label(), White);
     const int32_t retry = view.retryAt ? int32_t(view.retryAt - millis()) : 0;
@@ -987,6 +990,7 @@ void render() {
   }
   spotifyShortcut();
   settingsShortcut();
+  searchShortcut();
 
   const bool failed = int32_t(feedbackUntil - millis()) > 0;
   if (!spotifyToast() && !devices.empty() && (failed || !connected())) {
@@ -1037,8 +1041,15 @@ void tap(int x, int y) {
           searchVoice = searchBusy = false;
           spotifyTab = SpotifyPage::NowPlaying;
           spotify.reset();
-          spotifyOpen(spotifyTab);
+          if (searchFromHome) {
+            showingSpotify = false;
+            spotifyClose();
+          } else {
+            spotifyOpen(spotifyTab);
+          }
         } else if (spotifyOpen(SpotifyPage::Search)) {
+          searchFromHome = !showingSpotify;
+          showingSpotify = true;
           spotifyTab = SpotifyPage::Search;
           searchText = "";
           searchScroll = 0;
