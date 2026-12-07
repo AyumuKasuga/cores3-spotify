@@ -2,11 +2,13 @@
 #include "Lan.h"
 
 #include <ArduinoJson.h>
+#include <HTTPClient.h>
 #include <M5Unified.h>
 #include <Preferences.h>
 #include <WiFi.h>
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <esp_heap_caps.h>
 
 namespace {
@@ -32,6 +34,9 @@ std::atomic<uint32_t> limitedUntil{0};
 constexpr int SpeechRms = 180;
 constexpr int SpeechWindows = 2;
 constexpr float NoSpeechProbability = 0.6f;
+#ifdef MEDIADECK_DIAGNOSTICS
+std::atomic<int> lastLoudWindows{0}, lastPeakRms{0};
+#endif
 TaskHandle_t worker;
 QueueHandle_t transcripts;
 
@@ -88,13 +93,21 @@ VoiceStatus runVoice() {
   if (action.load() == Capture::Cancel) return VoiceStatus::Idle;
   if (!recorded) return VoiceStatus::Error;
   int loudWindows = 0;
+  int64_t peakEnergy = 0;
   for (size_t window = 0; window + Chunk <= count; window += Chunk) {
     int64_t sum = 0, energy = 0;
     for (size_t i = window; i < window + Chunk; ++i) sum += samples[i];
     const int64_t mean = sum / int64_t(Chunk);
     for (size_t i = window; i < window + Chunk; ++i) energy += (samples[i] - mean) * (samples[i] - mean);
     if (energy >= int64_t(SpeechRms) * SpeechRms * int64_t(Chunk)) ++loudWindows;
+    peakEnergy = std::max(peakEnergy, energy);
   }
+#ifdef MEDIADECK_DIAGNOSTICS
+  lastLoudWindows.store(loudWindows);
+  lastPeakRms.store(int(sqrtf(float(peakEnergy) / Chunk)));
+#else
+  (void)peakEnergy;
+#endif
   if (count < SampleRate / 4 || loudWindows < SpeechWindows) return VoiceStatus::NoSpeech;
   status.store(VoiceStatus::Sending);
   const size_t bytes = count * sizeof(int16_t);
@@ -104,9 +117,14 @@ VoiceStatus runVoice() {
   writeWav(buffer.get() + PrefixSize, bytes);
   memcpy(buffer.get() + suffixAt, Suffix, sizeof(Suffix) - 1);
   String response;
-  int retryAfter = 0;
-  const int code = httpsTranscribe(buffer.get(), suffixAt + sizeof(Suffix) - 1,
-                                   "multipart/form-data; boundary=MediaDeckUpload", key, response, retryAfter);
+  int retryAfter = 0, code = 0;
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    code = httpsTranscribe(buffer.get(), suffixAt + sizeof(Suffix) - 1,
+                           "multipart/form-data; boundary=MediaDeckUpload", key, response, retryAfter);
+    // Retry once when the connection or TLS handshake failed before the clip was sent.
+    if (code != HTTPC_ERROR_CONNECTION_REFUSED) break;
+    delay(400);
+  }
   if (code == 401 || code == 403) return VoiceStatus::Rejected;
   if (code == 429) {
     limitedUntil.store(millis() + std::clamp(retryAfter > 0 ? retryAfter : 30, 1, 3600) * 1000);
@@ -172,6 +190,10 @@ String voiceTakeText() {
   std::unique_ptr<String> text(ptr);
   return std::move(*text);
 }
+
+#ifdef MEDIADECK_DIAGNOSTICS
+VoiceLevels voiceLevels() { return {lastLoudWindows.load(), lastPeakRms.load()}; }
+#endif
 
 bool saveVoiceKey(const String& key) {
   const bool forget = key == "FORGET";

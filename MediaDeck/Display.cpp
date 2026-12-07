@@ -977,6 +977,8 @@ void render() {
     displayAsleep = sleep;
     spotifyDisplaySleep(sleep);
     networkDisplaySleep(sleep);
+    // Wi-Fi and the display bus keep working at 80 MHz, the lowest speed Wi-Fi allows.
+    setCpuFrequencyMhz(sleep ? 80 : 240);
     if (sleep) {
       M5.Display.sleep();
     } else {
@@ -1305,6 +1307,9 @@ void sendDisplayState() {
     auto info = data["search"].to<JsonObject>();
     info["scroll"] = searchScroll;
     info["voice"] = static_cast<unsigned>(voiceStatus());
+    const auto levels = voiceLevels();
+    info["voice_windows"] = levels.loudWindows;
+    info["voice_peak_rms"] = levels.peakRms;
     if (spotify && spotify->page == SpotifyPage::Search) {
       info["count"] = spotify->items.size();
       info["busy"] = searchBusy;

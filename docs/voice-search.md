@@ -27,6 +27,10 @@ The CoreS3 has dual microphones and can capture the audio locally. Espressif Mul
 - Fetch Spotify `GET /v1/search` with `track,artist,album,playlist` and start with `limit=4` per type. Merge the returned lists on the CoreS3. Rank exact names and title-plus-artist matches first, then use query word matches and Spotify's order within each type. Near the end of the list, fetch the next offset, deduplicate by URI, and append the new ranked results while keeping the visible rows in place. The API caps each type at 10 results per request. [Spotify Search](https://developer.spotify.com/documentation/web-api/reference/search)
 - Reuse Media Deck's existing Spotify session and output selection. Play a selected song URI directly, or use an album, artist, or playlist URI as the playback context. Artist details can show releases from the artist albums endpoint. Development Mode has no artist top-tracks endpoint and exposes playlist items only for playlists the user owns or collaborates on. Other playlists can still be shown from search and offered as a playable context where Spotify permits it. [Playback API](https://developer.spotify.com/documentation/web-api/reference/start-a-users-playback) · [Artist albums](https://developer.spotify.com/documentation/web-api/reference/get-an-artists-albums) · [Development Mode restrictions](https://developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide)
 
+## Speech gate calibration
+
+Checked on the CoreS3 on December 7, 2026. A clip counts as speech when at least 2 windows of 50 ms exceed RMS 180. Speech played from a MacBook speaker nearby filled 10–19 windows with a peak RMS of 400–550. A clip of room noise with music from the JBL filled 1 window, from the tap itself, and was rejected without contacting Groq. Groq's `verbose_json` result then drops clips whose segments all report `no_speech_prob` above 0.6. Diagnostics builds report `voice_windows` and `voice_peak_rms` in `STATE` for further tuning.
+
 ## Hardware checks
 
 1. Verify mixed ranking, scroll-to-load, and playback routing on the CoreS3.

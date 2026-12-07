@@ -430,7 +430,8 @@ void Spotify::nowPlaying() {
     publish(view);
   }
   if ((!savedRetry || int32_t(sampled - savedRetry) >= 0) && validUri(uri, "track")) {
-    savedRetry = sampled + 20000;
+    // The Library group is rate-limited separately, so recheck sparingly after the track change.
+    savedRetry = sampled + 120000;
     if (readSaved(uri, view.saved)) view.savedKnown = true;
     view.status = SpotifyStatus::Ready;
     view.retryAt = 0;
@@ -445,7 +446,7 @@ void Spotify::library() {
   JsonDocument data;
   const bool playlists = view.page == SpotifyPage::Playlists;
   const String path = String(playlists ? "/me/playlists" : "/me/tracks") +
-                      "?limit=" + String(ItemsPerPage) + "&offset=" + String(view.offset) + (playlists ? "" : "&market=from_token");
+                      "?limit=" + String(ItemsPerPage) + "&offset=" + String(view.offset);
   if (api("GET", path, "", data) != 200) return;
   view.items.clear();
   for (JsonVariantConst entry : data["items"].as<JsonArrayConst>()) {
@@ -463,7 +464,8 @@ void Spotify::search(bool more) {
   view.searching = true;
   publish(view);
   const String parameters = "/search?q=" + encode(query) + "&limit=" + String(ItemsPerPage) +
-                            "&offset=" + String(view.offset) + "&market=from_token";
+                            "&offset=" + String(view.offset);
+  // Search rejects market=from_token without the user-read-private scope, which linking doesn't request.
   JsonDocument data;
   const int status = api("GET", parameters + "&type=track%2Calbum%2Cartist%2Cplaylist", "", data);
 #ifdef MEDIADECK_DIAGNOSTICS
@@ -703,8 +705,9 @@ void Spotify::loop() {
       view.apiError = apiError;
 #endif
     }
-    // Keep the TLS connection between regular polls, but free its RAM while the display sleeps.
-    httpsRelease(sleeping ? 0 : 15000);
+    // Keep the TLS connection between regular polls. Free its RAM while the display sleeps, and
+    // on Search, where requests are rare and a voice upload needs room for its own TLS session.
+    httpsRelease(sleeping || view.page == SpotifyPage::Search ? 0 : 15000);
   }
 }
 
