@@ -10,6 +10,7 @@
 #include <Preferences.h>
 #include <algorithm>
 #include <cmath>
+#include <esp_heap_caps.h>
 
 namespace {
 constexpr int W = 320, H = 240;
@@ -38,7 +39,9 @@ struct Hit {
 
 M5Canvas canvas(&M5.Display);
 M5Canvas backdrop(&M5.Display);
-std::shared_ptr<const Artwork> paintedArt;
+M5Canvas thumbnail(&M5.Display);
+std::shared_ptr<const Artwork> paintedArt, paintedThumbnail;
+bool thumbnailReady = false;
 bool backdropReady = false, artDecoded = false;
 lgfx::PointerWrapper titleData(DeckTitle, sizeof(DeckTitle)), labelData(DeckLabel, sizeof(DeckLabel));
 lgfx::PointerWrapper compactTitleData(DeckCompactTitle, sizeof(DeckCompactTitle));
@@ -570,10 +573,21 @@ void spotifyArt(const Player& player) {
   if (!player.art) return;
   const auto& image = *player.art;
   const float scale = std::min(86.0f / image.width, 86.0f / image.height);
-  const int x = 16 + (86 - lroundf(image.width * scale)) / 2;
-  const int y = 55 + (86 - lroundf(image.height * scale)) / 2;
-  if (image.png) canvas.drawPng(image.bytes, image.size, x, y, 0, 0, 0, 0, scale, scale);
-  else canvas.drawJpg(image.bytes, image.size, x, y, 0, 0, 0, 0, scale, scale);
+  const int x = (86 - lroundf(image.width * scale)) / 2;
+  const int y = (86 - lroundf(image.height * scale)) / 2;
+  if (!thumbnailReady) {
+    if (image.png) canvas.drawPng(image.bytes, image.size, 16 + x, 55 + y, 0, 0, 0, 0, scale, scale);
+    else canvas.drawJpg(image.bytes, image.size, 16 + x, 55 + y, 0, 0, 0, 0, scale, scale);
+    return;
+  }
+  // Decode each cover once instead of on every redraw.
+  if (paintedThumbnail != player.art) {
+    paintedThumbnail = player.art;
+    thumbnail.fillScreen(Base);
+    if (image.png) thumbnail.drawPng(image.bytes, image.size, x, y, 0, 0, 0, 0, scale, scale);
+    else thumbnail.drawJpg(image.bytes, image.size, x, y, 0, 0, 0, 0, scale, scale);
+  }
+  thumbnail.pushSprite(&canvas, 16, 55);
 }
 
 void spotifyPagination(const SpotifyFrame& view) {
@@ -954,13 +968,15 @@ void render() {
   const bool localPlaying = std::any_of(devices.begin(), devices.end(),
                                         [](const Player* p) { return playing(*p); });
   const bool spotifyPlaying = spotifyFresh && playing(spotify->player);
-  const bool canStandby = online && !usingSearch && !pending && !spotifyPending;
-  const bool noOutputs = canStandby && !local && lastOutputs == SpotifyOutputs::Empty;
-  const bool idle = canStandby && !noOutputs && (local || spotifyFresh) && !localPlaying && !spotifyPlaying;
+  const bool busy = usingSearch || pending || spotifyPending;
+  const bool noOutputs = online && !busy && !local && lastOutputs == SpotifyOutputs::Empty;
+  // Idle standby needs no network or output: an hour without playback or touch is enough.
+  const bool idle = !busy && !noOutputs && !localPlaying && !spotifyPlaying;
   const bool sleep = standby.shouldSleep(now, noOutputs, idle);
   if (sleep != displayAsleep) {
     displayAsleep = sleep;
     spotifyDisplaySleep(sleep);
+    networkDisplaySleep(sleep);
     if (sleep) {
       M5.Display.sleep();
     } else {
@@ -1079,7 +1095,8 @@ void tap(int x, int y) {
         if (voiceStatus() == VoiceStatus::Recording) voiceSend();
         else {
           searchEditing = false;
-          searchVoice = voiceRecord();
+          // Keep the note visible when Groq asked to wait before the next clip.
+          searchVoice = voiceRecord() || voiceStatus() == VoiceStatus::Limited;
         }
       } else if (action == Local::SearchKey) {
         if (index == -1) searchNumbers = !searchNumbers;
@@ -1169,6 +1186,9 @@ void startDeck() {
   backdrop.setColorDepth(16);
   backdrop.setPsram(true);
   backdropReady = backdrop.createSprite(W, H) != nullptr;
+  thumbnail.setColorDepth(16);
+  thumbnail.setPsram(true);
+  thumbnailReady = thumbnail.createSprite(86, 86) != nullptr;
   smooth = titleFont.loadFont(&titleData) && compactTitleFont.loadFont(&compactTitleData) &&
            labelFont.loadFont(&labelData);
   hits.reserve(24);
@@ -1264,6 +1284,11 @@ void sendDisplayState() {
   data["connected"] = connected();
   data["brightness"] = brightness;
   data["standby"] = displayAsleep;
+  auto heap = data["heap"].to<JsonObject>();
+  heap["internal_free"] = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  heap["internal_block"] = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  heap["internal_min"] = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  heap["psram_free"] = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
   if (spotify) {
     auto info = data["spotify_api"].to<JsonObject>();
     info["http"] = spotify->httpStatus;

@@ -20,6 +20,7 @@ enum class ApiGroup { PlaybackState, PlaybackControl, Devices, Playlists, Librar
 struct Backoff {
   uint32_t until = 0;
   SpotifyStatus status = SpotifyStatus::RateLimited;
+  int http = 429;
 };
 
 ApiGroup apiGroup(const char* method, const String& path) {
@@ -152,10 +153,15 @@ class Spotify {
   SpotifyFrame view;
   String access, query;
   bool active = false;
-  uint32_t expiry = 0, nextPoll = 0, positionAt = 0, savedRetry = 0, nextDevices = 0;
+  // A revoked refresh token stays revoked until the account is linked again, which restarts the device.
+  bool revoked = false, unsavedRefresh = false;
+  unsigned authFailures = 0;
+  uint32_t expiry = 0, nextPoll = 0, positionAt = 0, savedRetry = 0, nextDevices = 0, nextSave = 0;
   Backoff authBackoff, apiBackoff[static_cast<unsigned>(ApiGroup::Count)];
 
   bool token();
+  bool failToken(int status, SpotifyStatus failure);
+  uint32_t pollDelay() const;
   void setLimit(const String& body, int retry, Backoff& backoff);
   bool applyBackoff(const Backoff& backoff);
   int api(const char* method, const String& path, const String& payload, JsonDocument& out);
@@ -179,6 +185,7 @@ void Spotify::setLimit(const String& body, int retry, Backoff& backoff) {
   if (retry <= 0) retry = quota ? 300 : 30;
   backoff.until = millis() + std::clamp(retry, 1, 86400) * 1000;
   backoff.status = quota ? SpotifyStatus::QuotaExceeded : SpotifyStatus::RateLimited;
+  backoff.http = 429;
   applyBackoff(backoff);
 }
 
@@ -186,12 +193,28 @@ bool Spotify::applyBackoff(const Backoff& backoff) {
   if (!backoff.until || int32_t(backoff.until - millis()) <= 0) return false;
   view.status = backoff.status;
   view.retryAt = backoff.until;
-  view.httpStatus = 429;
+  view.httpStatus = backoff.http;
   return true;
+}
+
+bool Spotify::failToken(int status, SpotifyStatus failure) {
+  // Back off 15 s, doubling up to 8 minutes, so a dead network or account never spins.
+  const uint32_t wait = std::min(15000u << std::min(authFailures, 5u), 480000u);
+  ++authFailures;
+  authBackoff.until = millis() + wait;
+  authBackoff.status = failure;
+  authBackoff.http = status;
+  applyBackoff(authBackoff);
+  return false;
 }
 
 bool Spotify::token() {
   if (!access.isEmpty() && int32_t(expiry - millis()) > 0) return true;
+  if (revoked) {
+    view.status = SpotifyStatus::SignIn;
+    view.httpStatus = 400;
+    return false;
+  }
   if (applyBackoff(authBackoff)) return false;
   if (!time(nullptr) || time(nullptr) < 1700000000) {
     view.status = SpotifyStatus::Loading;
@@ -207,25 +230,31 @@ bool Spotify::token() {
     setLimit(body, retry, authBackoff);
     return false;
   }
-  if (status != 200) {
-    view.status = (status == 400 || status == 401) ? SpotifyStatus::SignIn :
-                  status == 403 ? SpotifyStatus::Forbidden : SpotifyStatus::Offline;
-    return false;
-  }
   JsonDocument data;
-  if (deserializeJson(data, body)) {
-    view.status = SpotifyStatus::Offline;
-    return false;
+  const bool parsed = !deserializeJson(data, body);
+  if (status != 200) {
+    const char* error = parsed ? (data["error"] | "") : "";
+    if (!strcmp(error, "invalid_grant") || !strcmp(error, "invalid_client")) {
+      revoked = true;
+      view.status = SpotifyStatus::SignIn;
+      return false;
+    }
+    return failToken(status, (status == 400 || status == 401) ? SpotifyStatus::SignIn :
+                             status == 403 ? SpotifyStatus::Forbidden : SpotifyStatus::Offline);
   }
+  if (!parsed) return failToken(status, SpotifyStatus::Offline);
   access = String(data["access_token"] | "");
+  if (access.isEmpty()) return failToken(status, SpotifyStatus::SignIn);
+  authFailures = 0;
   expiry = millis() + std::clamp((data["expires_in"] | 3600) - 60, 30, 86400) * 1000;
   String rotated = data["refresh_token"] | "";
   if (rotated.length() >= 20 && rotated != account.refresh) {
     account.refresh = rotated;
-    writeAccount(account);
+    // Spotify may invalidate the previous token, so keep retrying until the new one is stored.
+    unsavedRefresh = !writeAccount(account);
+    nextSave = millis() + 60000;
   }
-  if (access.isEmpty()) view.status = SpotifyStatus::SignIn;
-  return !access.isEmpty();
+  return true;
 }
 
 int Spotify::api(const char* method, const String& path, const String& payload, JsonDocument& out) {
@@ -261,6 +290,11 @@ int Spotify::api(const char* method, const String& path, const String& payload, 
     view.status = SpotifyStatus::SignIn;
   } else if (status == 429) {
     setLimit(body, retry, backoff);
+  } else if (status >= 500 && retry > 0) {
+    backoff.until = millis() + std::clamp(retry, 1, 3600) * 1000;
+    backoff.status = SpotifyStatus::Offline;
+    backoff.http = status;
+    applyBackoff(backoff);
   } else if (status <= 0 || status >= 500) {
     view.status = SpotifyStatus::Offline;
   } else if (status == 403) {
@@ -324,7 +358,7 @@ bool Spotify::selectDevice(const String& id) {
 
 void Spotify::nowPlaying() {
   JsonDocument data;
-  const int status = api("GET", "/me/player", "", data);
+  const int status = api("GET", "/me/player?additional_types=episode&market=from_token", "", data);
   if (status != 200 && status != 204) return;
   const JsonVariantConst device = data["device"];
   const String name = device["name"] | "";
@@ -376,7 +410,10 @@ void Spotify::nowPlaying() {
     if (player.volume >= 0 && (device["supports_volume"] | false)) player.controls |= Volume;
   }
   if (validUri(uri, "track")) player.controls |= Like;
-  const String artUrl = item["album"]["images"][1]["url"] | (item["album"]["images"][0]["url"] | "");
+  // Episodes carry their own images instead of an album.
+  const JsonVariantConst albumImages = item["album"]["images"];
+  const JsonVariantConst images = albumImages.is<JsonArrayConst>() ? albumImages : JsonVariantConst(item["images"]);
+  const String artUrl = images[1]["url"] | (images[0]["url"] | "");
   if (!artUrl.isEmpty()) {
     player.artKey = artUrl;
     if (view.player.artKey == artUrl) player.art = view.player.art;
@@ -408,14 +445,14 @@ void Spotify::library() {
   JsonDocument data;
   const bool playlists = view.page == SpotifyPage::Playlists;
   const String path = String(playlists ? "/me/playlists" : "/me/tracks") +
-                      "?limit=" + String(ItemsPerPage) + "&offset=" + String(view.offset);
+                      "?limit=" + String(ItemsPerPage) + "&offset=" + String(view.offset) + (playlists ? "" : "&market=from_token");
   if (api("GET", path, "", data) != 200) return;
   view.items.clear();
   for (JsonVariantConst entry : data["items"].as<JsonArrayConst>()) {
     const JsonVariantConst item = playlists ? entry : entry["track"];
     const String uri = item["uri"] | "";
     if (!validUri(uri, playlists ? "playlist" : "track")) continue;
-    view.items.push_back({item["name"] | "", item["artists"][0]["name"] | "", uri});
+    view.items.push_back({item["name"] | "", item["artists"][0]["name"] | "", uri, "", ""});
   }
   view.more = !data["next"].isNull();
   view.status = SpotifyStatus::Ready;
@@ -426,7 +463,7 @@ void Spotify::search(bool more) {
   view.searching = true;
   publish(view);
   const String parameters = "/search?q=" + encode(query) + "&limit=" + String(ItemsPerPage) +
-                            "&offset=" + String(view.offset);
+                            "&offset=" + String(view.offset) + "&market=from_token";
   JsonDocument data;
   const int status = api("GET", parameters + "&type=track%2Calbum%2Cartist%2Cplaylist", "", data);
 #ifdef MEDIADECK_DIAGNOSTICS
@@ -622,6 +659,10 @@ void Spotify::loop() {
   bool wasSleeping = false;
   for (;;) {
     Request* raw;
+    if (unsavedRefresh && int32_t(millis() - nextSave) >= 0) {
+      unsavedRefresh = !writeAccount(account);
+      nextSave = millis() + 60000;
+    }
     if (xQueueReceive(requests, &raw, pdMS_TO_TICKS(160)) == pdPASS) {
       std::unique_ptr<Request> request(raw);
       handle(*request);
@@ -644,10 +685,7 @@ void Spotify::loop() {
       else if (view.page == SpotifyPage::Devices) discoverDevices();
       else library();
       publish(view);
-      nextPoll = view.retryAt ? view.retryAt :
-                 millis() + (view.status == SpotifyStatus::Forbidden ? 30000 :
-                             view.page == SpotifyPage::NowPlaying ? 3000 :
-                             view.page == SpotifyPage::Devices ? 8000 : 30000);
+      nextPoll = view.retryAt ? view.retryAt : millis() + pollDelay();
     }
     if (checkOutputs && (sleeping || view.page != SpotifyPage::Devices) &&
         (!nextDevices || int32_t(millis() - nextDevices) >= 0)) {
@@ -665,7 +703,25 @@ void Spotify::loop() {
       view.apiError = apiError;
 #endif
     }
+    // Keep the TLS connection between regular polls, but free its RAM while the display sleeps.
+    httpsRelease(sleeping ? 0 : 15000);
   }
+}
+
+uint32_t Spotify::pollDelay() const {
+  if (view.status == SpotifyStatus::Forbidden) return 30000;
+  if (view.page == SpotifyPage::Devices) return 8000;
+  if (view.page != SpotifyPage::NowPlaying) return 30000;
+  const Player& player = view.player;
+  if (view.status != SpotifyStatus::Ready || player.state == "playing") {
+    // Check again shortly after the current track should end.
+    if (player.duration > 0 && player.position >= 0) {
+      const int remaining = (player.duration - player.position) * 1000 + 800;
+      if (remaining > 0 && remaining < 3000) return std::max(remaining, 1000);
+    }
+    return 3000;
+  }
+  return 6000;
 }
 }
 
@@ -687,8 +743,8 @@ SpotifyFrame* nextSpotifyFrame() {
   return frame;
 }
 
-bool spotifyOpen(SpotifyPage page, int offset) { return enqueue({RequestKind::Open, page, offset}); }
-void spotifyClose() { enqueue({RequestKind::Close}); }
+bool spotifyOpen(SpotifyPage page, int offset) { return enqueue({RequestKind::Open, page, offset, Play, ""}); }
+void spotifyClose() { enqueue({RequestKind::Close, SpotifyPage::NowPlaying, 0, Play, ""}); }
 void spotifyWatchLocal(bool watch) { watchingLocal.store(watch); }
 void spotifyWatchOutputs(bool watch) { watchingOutputs.store(watch); }
 void spotifyDisplaySleep(bool sleep) { sleepingDisplay.store(sleep); }
@@ -700,7 +756,7 @@ bool spotifySearch(const String& query) {
   return !query.isEmpty() && query.length() <= 160 &&
          enqueue({RequestKind::Search, SpotifyPage::Search, 0, Play, query});
 }
-bool spotifyMoreSearch() { return enqueue({RequestKind::MoreSearch}); }
+bool spotifyMoreSearch() { return enqueue({RequestKind::MoreSearch, SpotifyPage::Search, 0, Play, ""}); }
 bool spotifySelectDevice(const String& id) {
   return enqueue({RequestKind::SelectDevice, SpotifyPage::Devices, 0, Play, id});
 }

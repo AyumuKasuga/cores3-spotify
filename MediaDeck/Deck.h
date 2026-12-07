@@ -48,3 +48,4 @@ Connection connectionStatus();
 Frame* nextFrame();
 bool queueControl(const String& player, Control control, int value = 0);
 int commandResult();
+void networkDisplaySleep(bool sleep);

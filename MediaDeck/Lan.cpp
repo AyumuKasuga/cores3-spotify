@@ -3,6 +3,7 @@
 #include <HTTPClient.h>
 #include <NetworkClient.h>
 #include <NetworkClientSecure.h>
+#include <new>
 
 extern const uint8_t rootca_crt_bundle_start[] asm("_binary_x509_crt_bundle_start");
 extern const uint8_t rootca_crt_bundle_end[] asm("_binary_x509_crt_bundle_end");
@@ -175,46 +176,114 @@ bool httpText(const String& url, const String& body, const String& action, Strin
   return httpRead(url, body, action, sink, maximum, timeout);
 }
 
+namespace {
+// One keep-alive TLS connection for the Spotify task. Only that task calls httpsText.
+struct SpotifyLink {
+  NetworkClientSecure tls;
+  HTTPClient http;
+  String origin;
+  uint32_t used = 0;
+  SpotifyLink() {
+    tls.setHandshakeTimeout(3);
+    http.setReuse(true);
+    http.setConnectTimeout(1600);
+    http.setTimeout(3000);
+  }
+  void close() {
+    http.end();
+    tls.stop();
+    origin = "";
+  }
+};
+SpotifyLink* spotifyLink = nullptr;
+
+class Discard : public Stream {
+ public:
+  size_t write(uint8_t) override { return 1; }
+  size_t write(const uint8_t*, size_t size) override { return size; }
+  int available() override { return 0; }
+  int read() override { return -1; }
+  int peek() override { return -1; }
+  void flush() override {}
+};
+}
+
 int httpsText(const String& url, const char* method, const String& body, const String& contentType,
               const String& bearer, String& text, int& retryAfter) {
   text = "";
   retryAfter = 0;
   // OAuth credentials must only be sent to these two verified HTTPS origins.
   if (!url.startsWith("https://api.spotify.com/") && !url.startsWith("https://accounts.spotify.com/")) return 0;
-  NetworkClientSecure tls;
-  tls.setCACertBundle(rootca_crt_bundle_start, rootca_crt_bundle_end - rootca_crt_bundle_start);
-  tls.setHandshakeTimeout(3);
-  HTTPClient http;
-  http.setConnectTimeout(1600);
-  http.setTimeout(3000);
-  http.setReuse(false);
-  if (!http.begin(tls, url)) return 0;
-  if (!bearer.isEmpty()) http.addHeader("Authorization", "Bearer " + bearer);
-  if (!contentType.isEmpty()) http.addHeader("Content-Type", contentType);
-  // HTTPClient only generates Content-Length when the request body is nonempty.
-  if (body.isEmpty() && (!strcmp(method, "POST") || !strcmp(method, "PUT"))) {
-    http.addHeader("Content-Length", "0");
+  if (!spotifyLink) spotifyLink = new (std::nothrow) SpotifyLink();
+  if (!spotifyLink) return 0;
+  auto& link = *spotifyLink;
+  const String origin = httpOrigin(url);
+  // HTTPClient reuses any open socket, so never carry one across hosts.
+  if (origin != link.origin) {
+    link.close();
+    link.origin = origin;
   }
-  const char* headers[] = {"Retry-After"};
-  http.collectHeaders(headers, 1);
-  const int code = http.sendRequest(method, body);
-  if (code == 429) retryAfter = http.header("Retry-After").toInt();
-  if (code == 403 || code == 429) {
-    constexpr int ErrorLimit = 2048;
-    if (http.getSize() <= ErrorLimit) {
-      BoundedString sink(text, ErrorLimit);
-      http.writeToStream(&sink);
+  const bool idempotent = strcmp(method, "POST") != 0;
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    const bool reused = link.tls.connected();
+    // stop() clears the TLS context, including the CA bundle hook, so attach it for every new connection.
+    if (!reused) link.tls.setCACertBundle(rootca_crt_bundle_start, rootca_crt_bundle_end - rootca_crt_bundle_start);
+    if (!link.http.begin(link.tls, url)) {
+      link.close();
+      return 0;
+    }
+    if (!bearer.isEmpty()) link.http.addHeader("Authorization", "Bearer " + bearer);
+    if (!contentType.isEmpty()) link.http.addHeader("Content-Type", contentType);
+    // HTTPClient only generates Content-Length when the request body is nonempty.
+    if (body.isEmpty() && (!strcmp(method, "POST") || !strcmp(method, "PUT"))) {
+      link.http.addHeader("Content-Length", "0");
+    }
+    const char* headers[] = {"Retry-After"};
+    link.http.collectHeaders(headers, 1);
+    const int code = link.http.sendRequest(method, body);
+    link.used = millis();
+    if (code < 0) {
+      link.close();
+      link.origin = origin;
+      // A server may silently drop an idle keep-alive connection. Retry once on a fresh one,
+      // unless the request may already have reached Spotify.
+      if (reused && attempt == 0 && (idempotent || code != HTTPC_ERROR_READ_TIMEOUT)) continue;
+      return code;  // Negative HTTPClient error, reported in STATE for diagnosis.
+    }
+    if (code == 429 || code == 503) retryAfter = link.http.header("Retry-After").toInt();
+    const bool success = code >= 200 && code < 300;
+    const size_t limit = success ? 64 * 1024 : 2048;
+    const int size = link.http.getSize();
+    bool complete;
+    if (size > int(limit)) complete = false;
+    else if (size == 0) complete = true;
+    else if (success || code == 400 || code == 401 || code == 403 || code == 429) {
+      BoundedString sink(text, limit);
+      complete = link.http.writeToStream(&sink) >= 0;
+    } else {
+      Discard sink;
+      complete = link.http.writeToStream(&sink) >= 0;
+    }
+    if (complete) link.http.end();
+    else {
+      // Unread bytes would corrupt the next response on this connection.
+      link.close();
+      link.origin = origin;
+      text = "";
+      if (success) return 0;
     }
     return code;
   }
-  constexpr int MaxResponse = 64 * 1024;
-  if (code != 200 || (strcmp(method, "GET") && bearer.length())) return code;
-  if (http.getSize() > MaxResponse) return 0;
-  BoundedString sink(text, MaxResponse);
-  return http.writeToStream(&sink) >= 0 ? code : 0;
+  return 0;
 }
 
-int httpsTranscribe(uint8_t* body, size_t size, const String& contentType, const String& key, String& response) {
+void httpsRelease(uint32_t idle) {
+  if (spotifyLink && !spotifyLink->origin.isEmpty() && millis() - spotifyLink->used >= idle) spotifyLink->close();
+}
+
+int httpsTranscribe(uint8_t* body, size_t size, const String& contentType, const String& key, String& response,
+                    int& retryAfter) {
+  retryAfter = 0;
   NetworkClientSecure tls;
   tls.setCACertBundle(rootca_crt_bundle_start, rootca_crt_bundle_end - rootca_crt_bundle_start);
   tls.setHandshakeTimeout(5);
@@ -224,9 +293,12 @@ int httpsTranscribe(uint8_t* body, size_t size, const String& contentType, const
   if (!http.begin(tls, "https://api.groq.com/openai/v1/audio/transcriptions")) return 0;
   http.addHeader("Authorization", "Bearer " + key);
   http.addHeader("Content-Type", contentType);
+  const char* headers[] = {"Retry-After"};
+  http.collectHeaders(headers, 1);
   const int code = http.sendRequest("POST", body, size);
+  if (code == 429) retryAfter = http.header("Retry-After").toInt();
   if (code != 200) return code;
-  constexpr int MaxTranscript = 4096;
+  constexpr int MaxTranscript = 12288;
   if (http.getSize() > MaxTranscript) return 0;
   BoundedString sink(response, MaxTranscript);
   return http.writeToStream(&sink) >= 0 ? code : 0;

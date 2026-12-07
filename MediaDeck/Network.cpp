@@ -14,7 +14,8 @@
 
 namespace {
 constexpr size_t MaxDevices = 12;
-constexpr size_t MaxCastConnections = 3;
+// Each Cast connection holds a TLS session of about 40 KB in internal RAM.
+constexpr size_t MaxCastConnections = 2;
 constexpr char Renderer[] = "urn:schemas-upnp-org:device:MediaRenderer:";
 
 struct Command { char player[32]; Control control; int value; };
@@ -46,6 +47,7 @@ bool overflowed = false;
 QueueHandle_t frames = nullptr, commands = nullptr, sightings = nullptr;
 std::atomic<Connection> status{Connection::Setup};
 std::atomic<int> result{0};
+std::atomic<bool> displaySleeping{false};
 std::map<String, std::unique_ptr<Target>> targets;
 
 bool configure(const String& input, bool persist) {
@@ -208,7 +210,8 @@ void publish() {
       snapshot.position += (frame->sampled - start) / 1000;
       if (snapshot.duration > 0) snapshot.position = std::min(snapshot.position, snapshot.duration);
     }
-    snapshot.art = artworkFor(snapshot.artKey);
+    // Artwork waits until the display wakes, so standby doesn't download images.
+    if (!displaySleeping.load()) snapshot.art = artworkFor(snapshot.artKey);
     frame->players.push_back(std::move(snapshot));
   }
   Frame* stale;
@@ -301,7 +304,7 @@ void networkTask(void*) {
     }
     if (due && !attemptedCast) {
       due->upnp.poll();
-      due->nextUpnp = millis() + (due->upnp.media.player.active() ? 1100 : 2800);
+      due->nextUpnp = millis() + (displaySleeping.load() ? 5000 : due->upnp.media.player.active() ? 1100 : 2800);
       preferUpnp = false;
     } else if (attemptedCast) {
       preferUpnp = true;
@@ -346,6 +349,7 @@ bool queueControl(const String& player, Control control, int value) {
 }
 
 int commandResult() { return result.exchange(0); }
+void networkDisplaySleep(bool sleep) { displaySleeping.store(sleep); }
 
 extern void sendDisplayStatus();
 extern void sendDisplayState();

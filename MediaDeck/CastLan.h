@@ -21,7 +21,7 @@ class CastLan {
   std::unique_ptr<NetworkClientSecure> socket;
   std::vector<uint8_t> incoming;
   uint32_t retry = 0, lastHeartbeat = 0, lastPing = 0, lastRefresh = 0;
-  unsigned sequence = 0, completed = 0;
+  unsigned sequence = 0, awaiting = 0, completed = 0;
   int mediaSession = -1;
   bool accepted = false;
   void process(const char* body, size_t length, const String& channel, const String& from);

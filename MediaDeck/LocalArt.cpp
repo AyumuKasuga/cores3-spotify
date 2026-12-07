@@ -15,7 +15,8 @@ struct Entry {
   bool pending = false;
 };
 
-Entry cache[6];
+// Room for the current artwork plus a screen of search thumbnails and scrolling headroom.
+Entry cache[12];
 QueueHandle_t requests;
 SemaphoreHandle_t cacheLock;
 

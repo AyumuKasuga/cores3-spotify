@@ -12,6 +12,10 @@ class Upnp {
  private:
   IPAddress address;
   String location, transportUrl, transportType, renderUrl, renderType;
+  // Actions, volume and mute change rarely, so they are refreshed every few seconds.
+  String actionList, volumeValue, muteValue;
+  bool actionsKnown = false;
+  uint32_t extrasAt = 0;
   bool extended = false;
   bool described = false, ignored = false;
   uint32_t observed = 0, origin = 0, candidateAt = 0, lastMetadata = 0;

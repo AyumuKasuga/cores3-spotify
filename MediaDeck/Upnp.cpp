@@ -146,14 +146,18 @@ void Upnp::clock(Player& player, int raw, uint32_t now) {
 
 void Upnp::poll() {
   if (!known()) return;
-  if (!described) described = describe();
+  if (!described) {
+    described = describe();
+    failures = 0;
+    extrasAt = 0;
+  }
   if (!described) return;
 
   String transport, position;
   if (extended && soap(transportUrl, transportType, "GetInfoEx", transport)) {
     position = transport;
   } else if (!soap(transportUrl, transportType, "GetTransportInfo", transport)) {
-    if (++failures == 3) described = false;
+    if (++failures >= 3) described = false;
     return;
   }
   failures = 0;
@@ -167,6 +171,8 @@ void Upnp::poll() {
   if (next.state == "idle" && media.player.active() && !idleSamples++) return;
   if (next.state != "idle") idleSamples = 0;
   const uint32_t now = millis();
+  const bool refresh = !extrasAt || now - extrasAt >= 5000 || next.state != media.player.state;
+  if (refresh) extrasAt = now;
 
   if (next.active()) {
     if (position.isEmpty()) soap(transportUrl, transportType, "GetPositionInfo", position);
@@ -189,9 +195,13 @@ void Upnp::poll() {
     }
     clock(next, elapsed, now);
 
-    String actions;
-    if (soap(transportUrl, transportType, "GetCurrentTransportActions", actions)) {
-      const String list = xmlValue(actions, "Actions");
+    if (refresh) {
+      String actions;
+      actionsKnown = soap(transportUrl, transportType, "GetCurrentTransportActions", actions);
+      actionList = actionsKnown ? xmlValue(actions, "Actions") : "";
+    }
+    if (actionsKnown) {
+      const String& list = actionList;
       if (hasAction(list, "Pause") && next.state != "paused") next.controls |= Pause;
       if (hasAction(list, "Play") && next.state != "playing") next.controls |= Play;
       if (hasAction(list, "Previous")) next.controls |= Previous;
@@ -204,10 +214,12 @@ void Upnp::poll() {
   }
   String value = xmlValue(transport, "CurrentVolume");
   if (value.isEmpty() && !renderUrl.isEmpty()) {
-    String reply;
-    if (soap(renderUrl, renderType, "GetVolume", reply, "<Channel>Master</Channel>")) {
-      value = xmlValue(reply, "CurrentVolume");
+    if (refresh) {
+      String reply;
+      volumeValue = soap(renderUrl, renderType, "GetVolume", reply, "<Channel>Master</Channel>") ?
+                    xmlValue(reply, "CurrentVolume") : "";
     }
+    value = volumeValue;
   }
   if (!renderUrl.isEmpty() && !value.isEmpty() && value.toInt() >= 0 && value.toInt() <= 100) {
     next.volume = value.toInt();
@@ -215,10 +227,12 @@ void Upnp::poll() {
   }
   value = xmlValue(transport, "CurrentMute");
   if (value.isEmpty() && !renderUrl.isEmpty()) {
-    String reply;
-    if (soap(renderUrl, renderType, "GetMute", reply, "<Channel>Master</Channel>")) {
-      value = xmlValue(reply, "CurrentMute");
+    if (refresh) {
+      String reply;
+      muteValue = soap(renderUrl, renderType, "GetMute", reply, "<Channel>Master</Channel>") ?
+                  xmlValue(reply, "CurrentMute") : "";
     }
+    value = muteValue;
   }
   if (!renderUrl.isEmpty() && !value.isEmpty()) {
     next.muted = value == "1" || value == "true";
@@ -230,6 +244,7 @@ void Upnp::poll() {
 }
 
 bool Upnp::command(Control action, int value) {
+  extrasAt = 0;
   String reply;
   switch (action) {
     case Volume:

@@ -93,7 +93,8 @@ void CastLan::process(const char* body, size_t length, const String& channel, co
   const String type = castText(data["type"]);
   lastHeartbeat = millis();
   const unsigned requestId = data["requestId"] | 0u;
-  if (requestId) {
+  // Only the reply to the command being awaited decides its result.
+  if (requestId && requestId == awaiting) {
     completed = requestId;
     accepted = type != "INVALID_REQUEST" && type != "INVALID_PLAYER_STATE" &&
                type != "ERROR" && type != "LOAD_FAILED";
@@ -301,13 +302,22 @@ bool CastLan::command(Control action, int value) {
   }
   const auto id = request(target, channel, data);
   if (!id) return false;
+  awaiting = id;
+  bool ok = false;
   const uint32_t start = millis();
   while (millis() - start < 750 && socket) {
     receive();
-    if (completed == id) return accepted;
-    if (action == Play && media.player.state == "playing") return true;
-    if (action == Pause && media.player.state == "paused") return true;
+    if (completed == id) {
+      ok = accepted;
+      break;
+    }
+    if ((action == Play && media.player.state == "playing") ||
+        (action == Pause && media.player.state == "paused")) {
+      ok = true;
+      break;
+    }
     delay(12);
   }
-  return false;
+  awaiting = 0;
+  return ok;
 }

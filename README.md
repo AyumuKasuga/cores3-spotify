@@ -8,7 +8,7 @@ Tap the gear on the main screen to adjust display brightness. Drag the slider fo
 
 With Spotify linked, the screen goes into standby after 30 seconds with no local renderer or available Spotify Connect output. The CoreS3 keeps discovery running and wakes when an output appears. Tap the screen to wake it manually.
 
-When a receiver is paused or idle, the screen sleeps after 60 minutes without playback or touch. Tap the screen to wake it at the saved brightness.
+When nothing is playing, the screen sleeps after 60 minutes without playback or touch, even without Wi-Fi or a receiver. While the screen sleeps, receivers are polled less often and artwork isn't downloaded. Tap the screen to wake it at the saved brightness.
 
 ## Receiver support
 
@@ -51,7 +51,7 @@ Open the link printed by the script and approve the requested permissions. Copy 
 
 To unlink, run the same script with `--forget` in place of the Client ID option. You can also revoke access in your [Spotify account's Apps page](https://www.spotify.com/account/apps/).
 
-Spotify can limit Devices, catalog search, library, or playback requests independently. The display shows the retry time when Spotify asks it to wait. If it says **Spotify denied access**, check the Spotify app and account permissions. [Spotify rate limits](https://developer.spotify.com/documentation/web-api/concepts/rate-limits) · [Development Mode quotas](https://developer.spotify.com/documentation/web-api/concepts/quota-modes)
+The Playing view also shows podcast episodes. Spotify can limit Devices, catalog search, library, or playback requests independently. The display shows the retry time when Spotify asks it to wait. If it says **Spotify denied access**, check the Spotify app and account permissions. [Spotify rate limits](https://developer.spotify.com/documentation/web-api/concepts/rate-limits) · [Development Mode quotas](https://developer.spotify.com/documentation/web-api/concepts/quota-modes)
 
 ## Search Spotify
 
@@ -63,7 +63,7 @@ For voice search, create a key from the [Groq API keys page](https://console.gro
 python3 scripts/provision-voice.py /dev/cu.usbmodem101
 ```
 
-Tap the microphone to start recording. Tap the up arrow to send, or wait for the **10-second** countdown to finish. The CoreS3 sends the clip directly to Groq and searches Spotify with the transcript. Tap the query field to correct the text and search again. Use `--forget` with the setup command to remove the Groq key.
+Tap the microphone to start recording. Tap the up arrow to send, or wait for the **10-second** countdown to finish. The CoreS3 sends the clip directly to Groq and searches Spotify with the transcript. Clips that are too quiet, or that Groq marks as having no speech, show **No speech heard** instead of searching. When Groq asks the display to wait, the microphone stays unavailable until the wait ends. Tap the query field to correct the text and search again. Use `--forget` with the setup command to remove the Groq key.
 
 ## Maintainer notes
 

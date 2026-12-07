@@ -6,7 +6,7 @@ Media Deck is the standalone firmware for the M5Stack CoreS3. It runs discovery,
 
 - `MediaDeck/Display.cpp` owns the 320 × 240 UI, touch routing, settings, and screen standby.
 - `MediaDeck/Network.cpp` discovers and polls LAN receivers. `CastLan.cpp` and `Upnp.cpp` handle their protocols.
-- `MediaDeck/Spotify.cpp` handles Spotify authorization, playback state, Connect outputs, and library commands. `Lan.cpp` owns the HTTP transport and `LocalArt.cpp` owns the shared artwork cache.
+- `MediaDeck/Spotify.cpp` handles Spotify authorization, playback state, Connect outputs, and library commands. `Lan.cpp` owns the HTTP transport, including the Spotify task's single keep-alive TLS connection, and `LocalArt.cpp` owns the shared artwork cache.
 - `MediaDeck/Voice.cpp` captures and transcribes on its own task. Start capture only on the mic tap and stop it on send, cancel, or the 10-second limit. Send the clip only to Groq.
 - `scripts/firmware` builds and flashes the normal or diagnostic firmware. USB helpers in `scripts/` configure Wi-Fi, link Spotify, and provision a separate Groq key.
 - [Voice and catalog search notes](docs/voice-search.md) record the design, provider tradeoffs, and hardware checks. Recheck quotas and API restrictions when changing providers or endpoints.
@@ -15,9 +15,10 @@ Media Deck is the standalone firmware for the M5Stack CoreS3. It runs discovery,
 
 - The fullscreen artwork player and Spotify Playing view both route Spotify controls to the matching active session. Use the local receiver for volume when available. Require a unique metadata match when Spotify sends an opaque device name. Never carry progress across tracks.
 - Spotify mutation requests with empty POST or PUT bodies need an explicit zero content length. Accept success throughout the HTTP 2xx range. The heart acts on the displayed track URI and toggles the saved state.
-- Keep Spotify API cooldowns scoped to the affected request group. Honor `Retry-After` and distinguish denied access, rate limits, and Development Mode quota responses. Token refresh has its own cooldown.
+- Keep Spotify API cooldowns scoped to the affected request group. Honor `Retry-After` and distinguish denied access, rate limits, and Development Mode quota responses. Token refresh has its own cooldown for every failure, and a revoked refresh token stops refreshing until Spotify is linked again.
+- TLS sessions use about 40 KB of internal RAM each. Keep at most 2 Cast connections, and release the Spotify connection when idle or while the screen sleeps. `STATE` reports internal heap figures for checking this on the device.
 - No-output standby requires successful confirmation of no Spotify outputs and no local receiver. Discovery stays active while the screen sleeps. Wake restores the saved brightness.
-- After 60 minutes without playback or touch, pause and idle standby stays asleep until a touch. Keep this timer separate from the automatic wake used when an output returns.
+- After 60 minutes without playback or touch, idle standby stays asleep until a touch, with or without Wi-Fi or an output. Keep this timer separate from the automatic wake used when an output returns. While asleep, the network task skips artwork and polls UPnP every 5 seconds.
 - The normal build supports USB `HELLO`, `STATUS`, and `STATE`. Use the `media-diagnostics` target for `FRAME`, `TAP`, `SWIPE`, and vertical search `DRAG`. Leave the normal build installed after device testing.
 - Wi-Fi credentials live in the ignored `.env`. Spotify refresh tokens live in the CoreS3 preferences. Keep credentials, generated builds, diagnostics, and logs out of Git.
 

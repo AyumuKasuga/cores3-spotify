@@ -16,6 +16,8 @@ constexpr size_t MaxSamples = SampleRate * VoiceDurationMs / 1000;
 constexpr size_t WavHeader = 44;
 constexpr char Prefix[] =
     "--MediaDeckUpload\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\nwhisper-large-v3-turbo\r\n"
+    "--MediaDeckUpload\r\nContent-Disposition: form-data; name=\"response_format\"\r\n\r\nverbose_json\r\n"
+    "--MediaDeckUpload\r\nContent-Disposition: form-data; name=\"temperature\"\r\n\r\n0\r\n"
     "--MediaDeckUpload\r\nContent-Disposition: form-data; name=\"file\"; filename=\"search.wav\"\r\n"
     "Content-Type: audio/wav\r\n\r\n";
 constexpr char Suffix[] = "\r\n--MediaDeckUpload--\r\n";
@@ -25,6 +27,11 @@ enum class Capture { Record, Send, Cancel };
 std::atomic<Capture> action{Capture::Record};
 std::atomic<VoiceStatus> status{VoiceStatus::Idle};
 std::atomic<uint32_t> started{0};
+std::atomic<uint32_t> limitedUntil{0};
+// A 50 ms window counts as speech above this RMS level. Whisper invents text for silence.
+constexpr int SpeechRms = 180;
+constexpr int SpeechWindows = 2;
+constexpr float NoSpeechProbability = 0.6f;
 TaskHandle_t worker;
 QueueHandle_t transcripts;
 
@@ -63,27 +70,32 @@ VoiceStatus runVoice() {
   auto* samples = reinterpret_cast<int16_t*>(buffer.get() + AudioOffset);
   size_t count = 0;
   bool recorded = true;
+  const auto waitForSlots = [](size_t busy, uint32_t timeout) {
+    const uint32_t deadline = millis() + timeout;
+    while (M5.Mic.isRecording() > busy && int32_t(millis() - deadline) < 0) delay(2);
+    return M5.Mic.isRecording() <= busy;
+  };
   while (action.load() == Capture::Record && millis() - started.load() < VoiceDurationMs && count < MaxSamples) {
-    if (!M5.Mic.record(samples + count, Chunk, SampleRate)) {
-      recorded = false;
-      break;
-    }
-    delay(25);
-    const uint32_t deadline = millis() + 180;
-    while (M5.Mic.isRecording() && int32_t(millis() - deadline) < 0) delay(2);
-    if (M5.Mic.isRecording()) {
+    // Keep two chunks queued so the mic task never idles between them.
+    if (!waitForSlots(1, 250) || !M5.Mic.record(samples + count, Chunk, SampleRate)) {
       recorded = false;
       break;
     }
     count += Chunk;
   }
+  if (!waitForSlots(0, 300)) recorded = false;
   M5.Mic.end();
   if (action.load() == Capture::Cancel) return VoiceStatus::Idle;
   if (!recorded) return VoiceStatus::Error;
-  if (count < SampleRate / 4 ||
-      std::none_of(samples, samples + count, [](int16_t sample) { return abs(int(sample)) > 100; })) {
-    return VoiceStatus::NoSpeech;
+  int loudWindows = 0;
+  for (size_t window = 0; window + Chunk <= count; window += Chunk) {
+    int64_t sum = 0, energy = 0;
+    for (size_t i = window; i < window + Chunk; ++i) sum += samples[i];
+    const int64_t mean = sum / int64_t(Chunk);
+    for (size_t i = window; i < window + Chunk; ++i) energy += (samples[i] - mean) * (samples[i] - mean);
+    if (energy >= int64_t(SpeechRms) * SpeechRms * int64_t(Chunk)) ++loudWindows;
   }
+  if (count < SampleRate / 4 || loudWindows < SpeechWindows) return VoiceStatus::NoSpeech;
   status.store(VoiceStatus::Sending);
   const size_t bytes = count * sizeof(int16_t);
   const size_t suffixAt = PrefixSize + WavHeader + bytes;
@@ -92,13 +104,21 @@ VoiceStatus runVoice() {
   writeWav(buffer.get() + PrefixSize, bytes);
   memcpy(buffer.get() + suffixAt, Suffix, sizeof(Suffix) - 1);
   String response;
+  int retryAfter = 0;
   const int code = httpsTranscribe(buffer.get(), suffixAt + sizeof(Suffix) - 1,
-                                   "multipart/form-data; boundary=MediaDeckUpload", key, response);
+                                   "multipart/form-data; boundary=MediaDeckUpload", key, response, retryAfter);
   if (code == 401 || code == 403) return VoiceStatus::Rejected;
-  if (code == 429) return VoiceStatus::Limited;
+  if (code == 429) {
+    limitedUntil.store(millis() + std::clamp(retryAfter > 0 ? retryAfter : 30, 1, 3600) * 1000);
+    return VoiceStatus::Limited;
+  }
   if (code <= 0) return VoiceStatus::Offline;
   JsonDocument data;
   if (code != 200 || deserializeJson(data, response)) return VoiceStatus::Error;
+  const auto segments = data["segments"].as<JsonArrayConst>();
+  bool speech = !segments.size();
+  for (JsonVariantConst segment : segments) speech |= (segment["no_speech_prob"] | 0.0f) <= NoSpeechProbability;
+  if (!speech) return VoiceStatus::NoSpeech;
   auto text = std::make_unique<String>(data["text"] | "");
   text->trim();
   if (text->isEmpty()) return VoiceStatus::NoSpeech;
@@ -129,6 +149,10 @@ VoiceStatus voiceStatus() { return status.load(); }
 uint32_t voiceStarted() { return started.load(); }
 bool voiceRecord() {
   if (!worker || status.load() == VoiceStatus::Recording || status.load() == VoiceStatus::Sending) return false;
+  if (const uint32_t until = limitedUntil.load(); until && int32_t(until - millis()) > 0) {
+    status.store(VoiceStatus::Limited);
+    return false;
+  }
   voiceTakeText();
   action.store(Capture::Record);
   started.store(millis());
