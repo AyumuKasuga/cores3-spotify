@@ -52,8 +52,7 @@ extern bool pending, spotifyPending, spotifyStarting;
 extern bool showingSpotify, showingSettings;
 extern SpotifyPage spotifyTab;
 extern String openSpotifyLink;
-extern uint32_t feedbackUntil, spotifyFeedbackUntil, volumeOpenUntil;
-extern SpotifyResult spotifyFeedback;
+extern uint32_t volumeOpenUntil;
 
 // Search state.
 extern String searchText, searchDraft;
@@ -101,7 +100,18 @@ void searchShortcut();
 // Spotify pages (SpotifyView.cpp).
 const char* spotifyNote(SpotifyStatus status);
 void spotifyView(const Player* renderer);
-bool spotifyToast();
+
+// Toasts and optimistic control feedback (Feedback.cpp).
+void showToast(const String& message, uint32_t color = Gold, uint32_t duration = 2500);
+bool drawToast(int y = 146);
+String spotifyProblemText(const SpotifyProblem& problem);
+const char* commandProblemText(CommandResult result);
+// Sends a player control and shows its expected result at once. Returns false if it wasn't sent.
+bool sendControl(const Player& player, Control control, int value);
+void controlFinished(bool fromSpotify, bool ok);
+// Reapplies a pending change to a newly received frame.
+void applyExpected();
+bool expecting(const Player& player);
 
 // Search (SearchView.cpp).
 bool searchShowing();

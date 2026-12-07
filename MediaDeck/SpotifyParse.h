@@ -32,7 +32,4 @@ bool parseLibrary(JsonVariantConst data, bool playlists, std::vector<SpotifyItem
 bool parseSearch(JsonVariantConst data, const String& words, std::vector<SpotifyItem>& items, size_t limit);
 
 // Why a Spotify request failed, from its HTTP status and error body.
-enum class SpotifyFailure {
-  None, Offline, RateLimited, Quota, SignIn, Forbidden, PremiumRequired, NoDevice, Restricted, Unknown
-};
 SpotifyFailure spotifyFailure(int status, const String& body);

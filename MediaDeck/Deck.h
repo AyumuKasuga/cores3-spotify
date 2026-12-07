@@ -39,6 +39,8 @@ struct Frame {
 };
 
 enum class Connection { Setup, Wifi, Error, Synced };
+// How the network task finished the last local receiver command.
+enum class CommandResult { None, Done, NoResponse, Gone, Unsupported, Offline };
 
 void startDeck();
 void updateDeck();
@@ -47,6 +49,6 @@ void pollSerial();
 Connection connectionStatus();
 Frame* nextFrame();
 bool queueControl(const String& player, Control control, int value = 0);
-int commandResult();
+CommandResult commandResult();
 void networkDisplaySleep(bool sleep);
 int wifiRssi();

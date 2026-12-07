@@ -167,14 +167,4 @@ void spotifyView(const Player* renderer) {
   roundButton(player, 284, 207, 22, Icon::Heart, Like);
 }
 
-bool spotifyToast() {
-  if (int32_t(spotifyFeedbackUntil - millis()) <= 0 ||
-      (spotify && spotify->status == SpotifyStatus::ChooseDevice)) return false;
-  const char* message = "Command unavailable";
-  if (spotifyFeedback == SpotifyResult::Saved) message = "Added to Liked Songs";
-  if (spotifyFeedback == SpotifyResult::Removed) message = "Removed from Liked Songs";
-  canvas.fillSmoothRoundRect(58, 145, 204, 25, 8, Button);
-  center(message, 160, 151, &fonts::DejaVu12, spotifyFeedback == SpotifyResult::Failed ? Gold : Green);
-  return true;
-}
 }  // namespace ui

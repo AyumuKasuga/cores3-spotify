@@ -42,6 +42,8 @@ struct Request {
 
 QueueHandle_t requests, responses;
 std::atomic<SpotifyResult> completion{SpotifyResult::None};
+SpotifyProblem problem;
+portMUX_TYPE problemLock = portMUX_INITIALIZER_UNLOCKED;
 std::atomic<bool> watchingLocal{false};
 std::atomic<bool> watchingOutputs{false};
 std::atomic<bool> sleepingDisplay{false};
@@ -100,6 +102,7 @@ class Spotify {
   bool active = false;
   // A revoked refresh token stays revoked until the account is linked again, which restarts the device.
   bool revoked = false, unsavedRefresh = false;
+  SpotifyFailure lastFailure = SpotifyFailure::None;
   unsigned authFailures = 0;
   uint32_t expiry = 0, nextPoll = 0, positionAt = 0, savedRetry = 0, nextDevices = 0, nextSave = 0;
   Backoff authBackoff, apiBackoff[static_cast<unsigned>(ApiGroup::Count)];
@@ -110,6 +113,8 @@ class Spotify {
   void setLimit(const String& body, int retry, Backoff& backoff);
   bool applyBackoff(const Backoff& backoff);
   int api(const char* method, const String& path, const String& payload, JsonDocument& out);
+  int request(const char* method, const String& path, const String& payload, JsonDocument& out);
+  static SpotifyFailure failureFor(SpotifyStatus status);
   void nowPlaying();
   void library();
   void search(bool more);
@@ -202,7 +207,26 @@ bool Spotify::token() {
   return true;
 }
 
+SpotifyFailure Spotify::failureFor(SpotifyStatus status) {
+  switch (status) {
+    case SpotifyStatus::RateLimited: return SpotifyFailure::RateLimited;
+    case SpotifyStatus::QuotaExceeded: return SpotifyFailure::Quota;
+    case SpotifyStatus::Offline: return SpotifyFailure::Offline;
+    case SpotifyStatus::Unlinked:
+    case SpotifyStatus::SignIn: return SpotifyFailure::SignIn;
+    case SpotifyStatus::Forbidden: return SpotifyFailure::Forbidden;
+    case SpotifyStatus::ChooseDevice: return SpotifyFailure::NoDevice;
+    default: return SpotifyFailure::Unknown;
+  }
+}
+
 int Spotify::api(const char* method, const String& path, const String& payload, JsonDocument& out) {
+  const int status = request(method, path, payload, out);
+  if (!successful(status) && lastFailure == SpotifyFailure::None) lastFailure = failureFor(view.status);
+  return status;
+}
+
+int Spotify::request(const char* method, const String& path, const String& payload, JsonDocument& out) {
   view.retryAt = 0;
   view.httpStatus = 0;
 #ifdef MEDIADECK_DIAGNOSTICS
@@ -224,6 +248,7 @@ int Spotify::api(const char* method, const String& path, const String& payload, 
   const int status = httpsText(String(Api) + path, method, payload,
                               payload.isEmpty() ? "" : "application/json", access, body, retry);
   view.httpStatus = status;
+  if (!successful(status)) lastFailure = spotifyFailure(status, body);
 #ifdef MEDIADECK_DIAGNOSTICS
   if ((status == 403 || status == 429) && !deserializeJson(out, body)) {
     view.apiError = String(out["error"]["message"] | "").substring(0, 100);
@@ -508,6 +533,7 @@ void Spotify::handle(const Request& request) {
     search(request.kind == RequestKind::MoreSearch);
   } else {
     SpotifyResult result;
+    lastFailure = SpotifyFailure::None;
     if (request.kind == RequestKind::ToggleTrack) {
       result = toggleTrack(request.uri);
     } else {
@@ -519,6 +545,14 @@ void Spotify::handle(const Request& request) {
       if (ok) nextPoll = millis() + 380;
     }
     publish(view);
+    if (result == SpotifyResult::Failed) {
+      portENTER_CRITICAL(&problemLock);
+      // A command refused before any request means no device was ready or the control isn't allowed.
+      problem.reason = lastFailure != SpotifyFailure::None ? lastFailure :
+                       view.status == SpotifyStatus::ChooseDevice ? SpotifyFailure::NoDevice : SpotifyFailure::Restricted;
+      problem.retryAt = view.retryAt;
+      portEXIT_CRITICAL(&problemLock);
+    }
     completion = result;
   }
 }
@@ -639,6 +673,12 @@ bool spotifyToggleTrack(const String& uri) {
   return enqueue({RequestKind::ToggleTrack, SpotifyPage::NowPlaying, 0, Like, uri});
 }
 SpotifyResult spotifyResult() { return completion.exchange(SpotifyResult::None); }
+SpotifyProblem spotifyProblem() {
+  portENTER_CRITICAL(&problemLock);
+  const SpotifyProblem copy = problem;
+  portEXIT_CRITICAL(&problemLock);
+  return copy;
+}
 bool saveSpotifyLogin(const String& payload) {
   JsonDocument data;
   if (deserializeJson(data, payload)) return false;

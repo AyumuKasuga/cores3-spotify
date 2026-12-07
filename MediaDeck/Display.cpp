@@ -15,8 +15,7 @@ bool pending = false, spotifyPending = false, spotifyStarting = false;
 bool showingSpotify = false, showingSettings = false;
 SpotifyPage spotifyTab = SpotifyPage::NowPlaying;
 String openSpotifyLink;
-uint32_t feedbackUntil = 0, spotifyFeedbackUntil = 0, volumeOpenUntil = 0;
-SpotifyResult spotifyFeedback = SpotifyResult::None;
+uint32_t volumeOpenUntil = 0;
 String searchText, searchDraft;
 bool searchEditing = false, searchNumbers = false, searchBusy = false, searchVoice = false;
 bool searchFromHome = false;
@@ -31,6 +30,19 @@ int searchDragStart = 0, searchDragOrigin = 0;
 VoiceStatus lastVoiceStatus = VoiceStatus::Idle;
 String focus;
 uint32_t drawn = 0;
+SpotifyResult lastSpotifyResult = SpotifyResult::None;
+
+// A short status pill when Spotify-backed controls on the main screen are waiting on Spotify.
+void spotifyNotice(const SpotifyFrame& view) {
+  if (view.status == SpotifyStatus::Ready || view.status == SpotifyStatus::Loading) return;
+  String note = spotifyNote(view.status);
+  const int32_t wait = view.retryAt ? int32_t(view.retryAt - millis()) : 0;
+  if (wait > 0) note += " " + timeText((wait + 999) / 1000);
+  canvas.setFont(&fonts::DejaVu12);
+  const int width = std::min(279, int(canvas.textWidth(note)) + 14);
+  glass(11, 39, width, 26, 8);
+  text(note, 18, 44, 265, &fonts::DejaVu12, Gold);
+}
 Connection lastConnection = Connection::Setup;
 
 int priority(const Player& p) {
@@ -118,10 +130,7 @@ void render() {
   const Player* renderer = spotifyRenderer();
   if (showingSpotify) {
     spotifyView(renderer);
-    if (!spotifyToast() && int32_t(feedbackUntil - millis()) > 0) {
-      canvas.fillSmoothRoundRect(77, 146, 166, 25, 8, Button);
-      center("Command unavailable", 160, 151, &fonts::DejaVu12, Gold);
-    }
+    drawToast();
     canvas.pushSprite(0, 0);
     drawn = millis();
     return;
@@ -141,11 +150,9 @@ void render() {
   settingsShortcut();
   searchShortcut();
 
-  const bool failed = int32_t(feedbackUntil - millis()) > 0;
-  if (!spotifyToast() && !devices.empty() && (failed || !connected())) {
-    const char* message = "Network unavailable";
-    if (connectionStatus() == Connection::Wifi) message = "Wi-Fi disconnected";
-    if (failed) message = "Control unavailable";
+  if (local && localSpotify && playback == &spotify->player) spotifyNotice(*spotify);
+  if (!drawToast(143) && !devices.empty() && !connected()) {
+    const char* message = connectionStatus() == Connection::Wifi ? "Wi-Fi disconnected" : "Network unavailable";
     canvas.fillSmoothRoundRect(72, 143, 176, 26, 9, Button);
     center(message, 160, 149, label(), Gold);
   }
@@ -210,23 +217,14 @@ void tap(int x, int y) {
         spotifyOpen(spotifyTab, offset);
       }
       render();
-    } else if (hit.player->kind == "spotify" ? !spotifyPending && controlOnline(*hit.player) :
-                                              !pending && connected()) {
+    } else if (hit.player->kind == "spotify" ? controlOnline(*hit.player) : connected()) {
       int value = hit.value;
       if (hit.control == Seek) {
         value = lroundf(hit.player->duration * std::clamp(float(x - ProgressLeft) / ProgressWidth, 0.0f, 1.0f));
       }
       // Each volume or mute tap keeps the popover open a little longer.
       if (hit.control == Volume || hit.control == Mute) volumeOpenUntil = millis() + VolumeOpenMs;
-      if (hit.player->kind == "spotify") {
-        spotifyPending = hit.control == Like ? spotifyToggleTrack(spotify->trackUri) :
-                         spotifyControl(hit.player->id, hit.control, value);
-        spotifyFeedbackUntil = 0;
-      } else {
-        pending = queueControl(hit.player->id, hit.control, value);
-        feedbackUntil = 0;
-      }
-      render();
+      if (sendControl(*hit.player, hit.control, value)) render();
     }
     return;
   }
@@ -323,15 +321,26 @@ void updateDeck() {
   if (const auto result = spotifyResult(); result != SpotifyResult::None) {
     if (spotifyStarting && result == SpotifyResult::Success) spotifyTab = SpotifyPage::NowPlaying;
     spotifyStarting = spotifyPending = false;
-    spotifyFeedback = result;
-    spotifyFeedbackUntil = result != SpotifyResult::Success ? millis() + 2300 : 0;
+    lastSpotifyResult = result;
+    if (result == SpotifyResult::Saved) showToast("Added to Liked Songs", Green, 1800);
+    if (result == SpotifyResult::Removed) showToast("Removed from Liked Songs", Green, 1800);
+    if (result == SpotifyResult::Failed) {
+      const SpotifyProblem problem = spotifyProblem();
+      // Pages already explain a missing device with their own Choose a device prompt.
+      if (!(problem.reason == SpotifyFailure::NoDevice && spotify && spotify->status == SpotifyStatus::ChooseDevice)) {
+        showToast(spotifyProblemText(problem), Gold, problem.retryAt ? 3500 : 2500);
+      }
+    }
+    controlFinished(true, result != SpotifyResult::Failed);
     changed = true;
   }
-  if (const int result = commandResult()) {
+  if (const auto result = commandResult(); result != CommandResult::None) {
     pending = false;
-    feedbackUntil = result < 0 ? millis() + 2500 : 0;
+    if (result != CommandResult::Done) showToast(commandProblemText(result));
+    controlFinished(false, result == CommandResult::Done);
     changed = true;
   }
+  if (changed) applyExpected();
   if (changed || connectionStatus() != lastConnection || spotifyOutputs() != lastOutputs || millis() - drawn >= 1000) {
     lastConnection = connectionStatus();
     render();
@@ -395,7 +404,7 @@ void sendDisplayState() {
     playback["controls"] = spotify->player.controls;
     playback["http"] = spotify->controlStatus;
     if (spotify->savedKnown) playback["saved"] = spotify->saved;
-    playback["result"] = static_cast<unsigned>(spotifyFeedback);
+    playback["result"] = static_cast<unsigned>(lastSpotifyResult);
   }
 #endif
   auto players = data["players"].to<JsonArray>();

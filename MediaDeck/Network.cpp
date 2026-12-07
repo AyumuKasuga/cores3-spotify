@@ -46,7 +46,7 @@ String ssid, password, serialLine;
 bool overflowed = false;
 QueueHandle_t frames = nullptr, commands = nullptr, sightings = nullptr;
 std::atomic<Connection> status{Connection::Setup};
-std::atomic<int> result{0};
+std::atomic<CommandResult> result{CommandResult::None};
 std::atomic<bool> displaySleeping{false};
 std::map<String, std::unique_ptr<Target>> targets;
 
@@ -220,13 +220,15 @@ void publish() {
   if (xQueueSend(frames, &ready, 0) == pdPASS) frame.release();
 }
 
-bool run(const Command& command) {
+CommandResult run(const Command& command) {
   auto found = targets.find(String(command.player));
-  if (found == targets.end()) return false;
+  if (found == targets.end()) return CommandResult::Gone;
   auto& target = *found->second;
   const Media* media = target.control(command.control);
-  if (!media) return false;
-  if (media == &target.cast.media) return target.cast.command(command.control, command.value);
+  if (!media) return CommandResult::Unsupported;
+  if (media == &target.cast.media) {
+    return target.cast.command(command.control, command.value) ? CommandResult::Done : CommandResult::NoResponse;
+  }
   const bool ok = target.upnp.command(command.control, command.value);
   if (ok) {
     auto& player = target.upnp.media.player;
@@ -243,7 +245,7 @@ bool run(const Command& command) {
     }
   }
   target.nextUpnp = millis();
-  return ok;
+  return ok ? CommandResult::Done : CommandResult::NoResponse;
 }
 
 void networkTask(void*) {
@@ -258,7 +260,7 @@ void networkTask(void*) {
     const bool ready = xQueueReceive(commands, &command, pdMS_TO_TICKS(40)) == pdPASS;
     if (WiFi.status() != WL_CONNECTED) {
       status = Connection::Wifi;
-      if (ready) result = -1;
+      if (ready) result = CommandResult::Offline;
       if (online) {
         for (auto& entry : targets) entry.second->cast.close();
         targets.clear();
@@ -277,9 +279,9 @@ void networkTask(void*) {
     status = Connection::Synced;
     registerSightings();
     if (ready) {
-      const bool ok = run(command);
+      const CommandResult outcome = run(command);
       publish();
-      result = ok ? 1 : -1;
+      result = outcome;
       lastFrame = millis();
       continue;
     }
@@ -348,7 +350,7 @@ bool queueControl(const String& player, Control control, int value) {
   return xQueueSend(commands, &command, 0) == pdPASS;
 }
 
-int commandResult() { return result.exchange(0); }
+CommandResult commandResult() { return result.exchange(CommandResult::None); }
 void networkDisplaySleep(bool sleep) { displaySleeping.store(sleep); }
 int wifiRssi() { return WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0; }
 

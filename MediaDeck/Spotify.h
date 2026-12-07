@@ -6,6 +6,14 @@ enum class SpotifyPage { NowPlaying, Playlists, LikedSongs, Devices, Search };
 enum class SpotifyStatus { Unlinked, Loading, Ready, ChooseDevice, Forbidden, RateLimited, QuotaExceeded, Offline, SignIn };
 enum class SpotifyOutputs { Unknown, Empty, Available };
 enum class SpotifyResult { None, Success, Failed, Saved, Removed };
+enum class SpotifyFailure {
+  None, Offline, RateLimited, Quota, SignIn, Forbidden, PremiumRequired, NoDevice, Restricted, Unknown
+};
+// Why the last failed command failed, and when Spotify allows a retry (0 when it didn't say).
+struct SpotifyProblem {
+  SpotifyFailure reason = SpotifyFailure::None;
+  uint32_t retryAt = 0;
+};
 
 struct SpotifyItem {
   String name, subtitle, uri, type, artUrl;
@@ -54,5 +62,7 @@ bool spotifySelectDevice(const String& id);
 bool spotifyControl(const String& playerId, Control control, int value);
 bool spotifyToggleTrack(const String& uri);
 SpotifyResult spotifyResult();
+// Read after spotifyResult() reports Failed.
+SpotifyProblem spotifyProblem();
 bool saveSpotifyLogin(const String& payload);
 bool forgetSpotifyLogin();

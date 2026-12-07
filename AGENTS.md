@@ -17,6 +17,7 @@ Media Deck is the standalone firmware for the M5Stack CoreS3. It runs discovery,
 ## Behavior to preserve
 
 - The fullscreen artwork player and Spotify Playing view both route Spotify controls to the matching active session. Use the local receiver for volume when available. Require a unique metadata match when Spotify sends an opaque device name. Never carry progress across tracks.
+- `Feedback.cpp` shows a tapped control's result at once and reapplies it to newer frames until the command settles. A failed command undoes the change and shows a toast with the reason from `SpotifyProblem` or `CommandResult`. Rapid volume taps coalesce into one follow-up command instead of being dropped.
 - Spotify mutation requests with empty POST or PUT bodies need an explicit zero content length. Accept success throughout the HTTP 2xx range. The heart acts on the displayed track URI and toggles the saved state.
 - Keep Spotify API cooldowns scoped to the affected request group. Honor `Retry-After` and distinguish denied access, rate limits, and Development Mode quota responses. Token refresh has its own cooldown for every failure, and a revoked refresh token stops refreshing until Spotify is linked again.
 - Linking doesn't request `user-read-private`, so `/search` rejects `market=from_token` with 403 "Insufficient client scope". Use that parameter only where it is verified, currently `/me/player`. The Library group is rate-limited on its own, so check the saved state on track changes and at most every 2 minutes.
