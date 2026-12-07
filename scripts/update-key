@@ -2,12 +2,12 @@
 # Manages the key that signs firmware for updates over Wi-Fi.
 #   scripts/update-key create      Make a signing key and build its public half into the firmware.
 #   scripts/update-key sign FILE   Write FILE.sig, an ECDSA P-256 / SHA-256 signature of FILE.
-# The private key stays outside the repository, by default in ~/.config/mediadeck. Set
+# The private key stays out of Git, by default in .keys/ in this checkout, which Git ignores. Set
 # MEDIADECK_SIGNING_KEY to a PEM file to use another location, as the release workflow does.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-key="${MEDIADECK_SIGNING_KEY:-$HOME/.config/mediadeck/update-signing-key.pem}"
+key="${MEDIADECK_SIGNING_KEY:-$root/.keys/update-signing-key.pem}"
 header="$root/MediaDeck/UpdateKey.h"
 
 write_header() {

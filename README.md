@@ -90,7 +90,7 @@ A build made without a GitHub `origin` remote shows that it can't update over Wi
 
 ### Signing releases
 
-Create the signing key once. It's written outside the repository, to `~/.config/mediadeck/update-signing-key.pem` (or `$MEDIADECK_SIGNING_KEY`), and the matching public key goes into `MediaDeck/UpdateKey.h`. Back up the private key: without it, devices in the field can't accept new releases, and anyone who has it can sign firmware they will accept.
+Create the signing key once. It's written to `.keys/update-signing-key.pem` in this checkout (or `$MEDIADECK_SIGNING_KEY`), which Git ignores, and the matching public key goes into `MediaDeck/UpdateKey.h`. Back up the private key: without it, devices in the field can't accept new releases, and anyone who has it can sign firmware they will accept.
 
 ```sh
 scripts/update-key create

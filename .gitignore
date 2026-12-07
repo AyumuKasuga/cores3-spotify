@@ -1,6 +1,7 @@
 .env*
 !.env.example
 /.build/
+/.keys/
 __pycache__/
 /.venv/
 .DS_Store
