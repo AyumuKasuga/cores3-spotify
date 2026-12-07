@@ -1,6 +1,52 @@
 # Media Deck for M5Stack CoreS3
 
-Media Deck is a 320 × 240 touchscreen remote for playback on your local network. One receiver fills the display, with a playing receiver selected by default. When more than one receiver is available, swipe left or right, or use the arrows in the top bar to switch. A manual selection stays visible while the receiver is available.
+Media Deck turns an M5Stack CoreS3 into a standalone touchscreen remote for music on your local network. It finds Google Cast and UPnP/DLNA speakers on its own, shows artwork and timing, and controls playback and volume over Wi-Fi. With an optional Spotify link it adds Spotify Connect control, your playlists and Liked Songs, catalog search, and voice search through Groq. After setup the CoreS3 runs on its own, with no computer attached.
+
+## What you need
+
+- An [M5Stack CoreS3](https://docs.m5stack.com/en/core/CoreS3) and a USB-C data cable.
+- A 2.4 GHz Wi-Fi network shared with your speakers. Discovery uses multicast, so the CoreS3 must be on the same local network.
+- A Mac with Python 3 and the Arduino CLI, which Arduino IDE 2 includes. The scripts are tested on macOS. They should also work on Linux, but Windows isn't supported because the USB scripts use POSIX serial calls. The USB setup scripts use only Python's standard library.
+- Optional: a Spotify Premium account for Spotify features, and a free [Groq API key](https://console.groq.com/keys) for voice search.
+
+## Quick start
+
+1. **Install the ESP32 toolchain.** In Arduino IDE's Boards Manager, install **esp32 by Espressif Systems** version **3.3.5**. With the standalone CLI, run:
+
+   ```sh
+   arduino-cli core install esp32:esp32@3.3.5 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+   ```
+
+2. **Add the libraries.** Unzip these exact versions into `.build/libraries/` in this checkout, one folder per library:
+   - [M5Unified 0.2.11](https://github.com/m5stack/M5Unified/archive/refs/tags/0.2.11.zip)
+   - [M5GFX 0.2.18](https://github.com/m5stack/M5GFX/archive/refs/tags/0.2.18.zip)
+   - [ArduinoJson 7.4.2](https://github.com/bblanchon/ArduinoJson/archive/refs/tags/v7.4.2.zip)
+
+3. **Build.** On macOS the script finds Arduino IDE's CLI and data folder automatically. Elsewhere, set `ARDUINO_CLI` to your `arduino-cli` and `ARDUINO_TOOLCHAIN_DATA` to its data folder, usually `~/.arduino15` on Linux.
+
+   ```sh
+   scripts/firmware build
+   ```
+
+4. **Flash.** Connect the CoreS3 over USB and find its serial port, for example `/dev/cu.usbmodem101` on macOS or `/dev/ttyACM0` on Linux.
+
+   ```sh
+   scripts/firmware flash /dev/cu.usbmodem101
+   ```
+
+5. **Set up Wi-Fi.** Copy `.env.example` to `.env`, fill in `WIFI_SSID` and `WIFI_PASSWORD`, and send them to the CoreS3 over USB. The CoreS3 stores them and restarts. `.env` is ignored by Git.
+
+   ```sh
+   python3 scripts/provision-media.py /dev/cu.usbmodem101
+   ```
+
+6. **Optional: link Spotify and set up voice search** as described in [Spotify on the CoreS3](#spotify-on-the-cores3) and [Search Spotify](#search-spotify).
+
+Cast and DLNA speakers appear within a few seconds. Unplug the computer whenever you like; the CoreS3 only needs USB power from then on.
+
+## Using Media Deck
+
+One receiver fills the 320 × 240 display, with a playing receiver selected by default. When more than one receiver is available, swipe left or right, or use the arrows in the top bar to switch. A manual selection stays visible while the receiver is available.
 
 Artwork fills the display behind a dark gradient. The large title can wrap onto two lines. Elapsed time and time remaining appear when the receiver supplies reliable timing. The progress bar is touch-seekable when the receiver also supports seeking. Each player exposes the play, pause, and track skip controls available for its current source. A heart appears for Google Cast apps that advertise a Like action.
 
@@ -21,19 +67,16 @@ The CoreS3 discovers Google Cast and UPnP/DLNA media renderers on the local netw
 
 When Spotify is linked, the main screen uses Spotify timing and transport controls if the active Spotify device and track match the local renderer. It uses direct LAN volume control when the renderer supports it. Artwork hosted online requires internet access from the display. For HTTPS artwork the firmware synchronizes its clock and uses the ESP32 certificate bundle.
 
-## Build, flash, and provision
+## Development
 
-Use Espressif ESP32 board package 3.3.5 with M5Unified 0.2.11, M5GFX 0.2.18, and ArduinoJson 7.4.2. Install the board package in Arduino IDE's Boards Manager and place the three unpacked libraries under `.build/libraries/`. The build uses the Arduino IDE CLI and the Arduino data directory on macOS by default. Set `ARDUINO_CLI` and `ARDUINO_TOOLCHAIN_DATA` to point to a different CLI or data directory.
+Use the `media-diagnostics` target for display work. It adds USB screenshots (`FRAME`), simulated touch (`TAP`, `SWIPE`, `DRAG`), and extra Spotify and voice details in `STATE`. Reinstall the normal build when you're done.
 
 ```sh
-scripts/firmware build
-scripts/firmware flash /dev/cu.usbmodem101
-python3 scripts/provision-media.py /dev/cu.usbmodem101
+scripts/firmware build media-diagnostics
+scripts/firmware flash /dev/cu.usbmodem101 media-diagnostics
 ```
 
-For a new checkout, copy `.env.example` to `.env` and set `WIFI_SSID` and `WIFI_PASSWORD`. The USB provisioner uses Python's standard library. Use a 2.4 GHz network that can reach the receivers. Multicast discovery requires the devices to be on the same local network.
-
-For display development, use the `media-diagnostics` build and flash target to enable USB screenshots and simulated touch. The normal `media` firmware leaves USB provisioning and status available.
+Both builds answer `HELLO`, `STATUS`, and `STATE` over USB at 115200 baud. `STATE` includes free internal RAM, which TLS connections use heavily.
 
 The display uses antialiased Atkinson Hyperlegible glyphs and smooth control outlines. See the [font license](MediaDeck/fonts/OFL.txt).
 
