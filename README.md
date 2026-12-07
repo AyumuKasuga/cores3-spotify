@@ -96,7 +96,7 @@ Create the signing key once. It's written outside the repository, to `~/.config/
 scripts/update-key create
 ```
 
-To publish a release, add the private key to the GitHub repository as an Actions secret named `MEDIADECK_SIGNING_KEY` (the whole PEM file, under **Settings > Secrets and variables > Actions**), then push a version tag:
+To publish a release, create an environment named `prod` in the GitHub repository (**Settings > Environments**) and add the private key to it as a secret named `MEDIADECK_SIGNING_KEY` (the whole PEM file). Only the release job uses that environment. Then push a version tag:
 
 ```sh
 git tag v1.2.0

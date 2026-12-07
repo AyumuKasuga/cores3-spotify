@@ -12,6 +12,8 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    # The signing key is a secret of this environment, so only jobs that name it can read it.
+    environment: prod
     steps:
       - uses: actions/checkout@v7
       - name: Check the tag
