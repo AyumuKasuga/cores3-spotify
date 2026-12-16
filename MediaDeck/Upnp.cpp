@@ -232,10 +232,15 @@ bool Upnp::command(Control action, int value) {
                   "<Unit>REL_TIME</Unit><Target>" + soapTime(value) + "</Target>");
     case Play:
     case Pause: {
+      const uint32_t start = millis();
       if (soap(transportUrl, transportType, action == Play ? "Play" : "Pause", reply,
                action == Play ? "<Speed>1</Speed>" : "", 800)) return true;
-      for (int attempt = 0; attempt < 2; ++attempt) {
-        delay(120);
+      // A missed reply can still mean Play reached the speaker. Only retry status reads.
+      for (int attempt = 0; ; ++attempt) {
+        const uint32_t wait = attempt < 2 ? 120 : 350;
+        if (action == Pause && attempt >= 2) break;
+        if (action == Play && millis() - start >= PlayConfirmationMs - wait) break;
+        delay(wait);
         if (soap(transportUrl, transportType, "GetTransportInfo", reply, "", 450) &&
             xmlValue(reply, "CurrentTransportState") == (action == Play ? "PLAYING" : "PAUSED_PLAYBACK")) return true;
       }

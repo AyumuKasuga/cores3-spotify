@@ -6,6 +6,9 @@
 #include "Deck.h"
 #include "Markup.h"
 
+// A sleeping receiver can take several seconds to resume after a single Play.
+constexpr uint32_t PlayConfirmationMs = 4000;
+
 enum class Protocol { Upnp, Cast };
 
 struct Service {

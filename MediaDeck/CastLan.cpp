@@ -305,13 +305,16 @@ bool CastLan::command(Control action, int value) {
   awaiting = id;
   bool ok = false;
   const uint32_t start = millis();
-  while (millis() - start < 750 && socket) {
-    receive();
+  const uint32_t timeout = action == Play ? PlayConfirmationMs : 750;
+  while (millis() - start < timeout && socket) {
+    // Keep normal status requests and heartbeats running during a slow resume.
+    if (action == Play) poll(false);
+    else receive();
     if (completed == id) {
       ok = accepted;
       break;
     }
-    if ((action == Play && media.player.state == "playing") ||
+    if ((action == Play && (media.player.state == "playing" || media.player.state == "live")) ||
         (action == Pause && media.player.state == "paused")) {
       ok = true;
       break;
