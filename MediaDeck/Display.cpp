@@ -1,6 +1,7 @@
 #include "Ui.h"
 #include "Chimes.h"
 #include "LocalArt.h"
+#include "Pictures.h"
 #include "Updater.h"
 #include "Version.h"
 
@@ -40,6 +41,9 @@ int searchDragStart = 0, searchDragOrigin = 0;
 VoiceStatus lastVoiceStatus = VoiceStatus::Idle;
 String focus;
 uint32_t drawn = 0;
+#ifdef MEDIADECK_DIAGNOSTICS
+uint32_t longestPass = 0;
+#endif
 SpotifyResult lastSpotifyResult = SpotifyResult::None;
 
 // A short status pill when Spotify-backed controls on the main screen are waiting on Spotify.
@@ -320,6 +324,7 @@ void startDeck() {
   stage.setPsram(true);
   stageReady = stage.createSprite(W, H) != nullptr;
   startArtwork();
+  startPictures();
   startNetwork();
   startSpotify();
   startVoice();
@@ -329,6 +334,12 @@ void startDeck() {
 }
 
 void updateDeck() {
+#ifdef MEDIADECK_DIAGNOSTICS
+  // The longest pause between passes since the last STATE, which is how long touches can wait.
+  static uint32_t passed = millis();
+  longestPass = std::max(longestPass, uint32_t(millis() - passed));
+  passed = millis();
+#endif
   M5.update();
   pollSerial();
   updateKeepHealthy();
@@ -382,7 +393,7 @@ void updateDeck() {
     // A short drag springs back.
     if (dragged) render();
   }
-  bool changed = false;
+  bool changed = takeNewPicture();
   if (const auto currentVoice = voiceStatus(); currentVoice != lastVoiceStatus) {
     lastVoiceStatus = currentVoice;
     changed = searchShowing();
@@ -489,6 +500,9 @@ void sendDisplayState() {
 #endif
   }
 #ifdef MEDIADECK_DIAGNOSTICS
+  data["longest_pass_ms"] = longestPass;
+  data["picture_ms"] = pictureMs();
+  longestPass = 0;
   if (searchShowing()) {
     auto info = data["search"].to<JsonObject>();
     info["scroll"] = searchScroll;

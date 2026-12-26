@@ -42,8 +42,8 @@ struct Hit {
 };
 
 // Canvas, fonts and the tap targets of the current frame.
-extern M5Canvas canvas, backdrop, thumbnail;
-extern bool backdropReady, thumbnailReady, smooth;
+extern M5Canvas canvas;
+extern bool smooth;
 extern std::vector<Hit> hits;
 void loadUi();
 

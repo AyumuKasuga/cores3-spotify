@@ -1,5 +1,6 @@
 #include "Ui.h"
 #include "Chimes.h"
+#include "Pictures.h"
 
 #include <algorithm>
 #include <cmath>
@@ -123,10 +124,8 @@ void searchView() {
     if (y >= H) break;
     const auto& item = view->items[i];
     canvas.fillSmoothRoundRect(9, y + 2, 302, 40, 8, Panel);
-    if (auto art = artworkFor(item.artUrl)) {
-      const float scale = 34.0f / std::max(art->width, art->height);
-      if (art->png) canvas.drawPng(art->bytes, art->size, 13, y + 5, 0, 0, 0, 0, scale, scale);
-      else canvas.drawJpg(art->bytes, art->size, 13, y + 5, 0, 0, 0, 0, scale, scale);
+    if (const auto picture = pictureFor(artworkFor(item.artUrl), PictureKind::Row)) {
+      picture->draw(canvas, 13, y + 5);
     } else {
       icon(Icon::Note, 30, y + 22, Dim);
     }

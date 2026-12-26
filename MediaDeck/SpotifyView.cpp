@@ -1,31 +1,15 @@
 #include "Ui.h"
+#include "Pictures.h"
 
 #include <algorithm>
 #include <cmath>
 
 namespace ui {
 namespace {
-std::shared_ptr<const Artwork> paintedThumbnail;
-
-void spotifyArt(const Player& player) {
-  if (!player.art) return;
-  const auto& image = *player.art;
-  const float scale = std::min(86.0f / image.width, 86.0f / image.height);
-  const int x = (86 - lroundf(image.width * scale)) / 2;
-  const int y = (86 - lroundf(image.height * scale)) / 2;
-  if (!thumbnailReady) {
-    if (image.png) canvas.drawPng(image.bytes, image.size, 16 + x, 55 + y, 0, 0, 0, 0, scale, scale);
-    else canvas.drawJpg(image.bytes, image.size, 16 + x, 55 + y, 0, 0, 0, 0, scale, scale);
-    return;
-  }
-  // Decode each cover once instead of on every redraw.
-  if (paintedThumbnail != player.art) {
-    paintedThumbnail = player.art;
-    thumbnail.fillScreen(Base);
-    if (image.png) thumbnail.drawPng(image.bytes, image.size, x, y, 0, 0, 0, 0, scale, scale);
-    else thumbnail.drawJpg(image.bytes, image.size, x, y, 0, 0, 0, 0, scale, scale);
-  }
-  thumbnail.pushSprite(&canvas, 16, 55);
+bool spotifyArt(const Player& player) {
+  const auto picture = pictureFor(player.art, PictureKind::Cover);
+  if (picture) picture->draw(canvas, 16, 55);
+  return bool(picture);
 }
 
 void spotifyPagination(const SpotifyFrame& view) {
@@ -148,12 +132,12 @@ void spotifyView(const Player* renderer) {
     center("Play from a playlist or Liked Songs", 160, 141, &fonts::DejaVu12, Muted);
     return;
   }
-  spotifyArt(player);
+  const bool art = spotifyArt(player);
   text(player.title, 116, 48, 189, label(), White);
   text(player.detail, 116, 72, 189, &fonts::DejaVu12, Muted);
   text(renderer ? renderer->name : spotifyDeviceName(player), 116, 91, 189, &fonts::DejaVu9, Ice);
   if (view.spotifyLink.startsWith("https://open.spotify.com/")) {
-    if (player.art) glass(16, 117, 86, 24, 8);
+    if (art) glass(16, 117, 86, 24, 8);
     else canvas.fillSmoothRoundRect(16, 117, 86, 24, 8, Button);
     center("QR code", 59, 122, &fonts::DejaVu12, White);
     localHit(8, 48, 101, 105, Local::SpotifyLink);

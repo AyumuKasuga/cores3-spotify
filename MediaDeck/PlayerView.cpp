@@ -1,13 +1,11 @@
 #include "Ui.h"
+#include "Pictures.h"
 
 #include <algorithm>
 #include <cmath>
 
 namespace ui {
 namespace {
-std::shared_ptr<const Artwork> paintedArt;
-bool artDecoded = false;
-
 const char* stateLabel(const Player& p) {
   if (p.state == "paused") return "Paused";
   if (p.state == "playing") return "Playing";
@@ -29,36 +27,9 @@ void controlHit(const Player& p, int x, int y, int w, int h, Control action, int
 }
 
 bool drawBackdrop(const Player& player) {
-  if (!player.art || !backdropReady) return false;
-  if (paintedArt != player.art) {
-    paintedArt = player.art;
-    const auto& image = *paintedArt;
-    const float scale = std::max(float(W) / image.width, float(H) / image.height);
-    const int cropX = std::max(0L, lroundf((image.width * scale - W) * .5f));
-    const int cropY = std::max(0L, lroundf((image.height * scale - H) * .39f));
-    backdrop.fillScreen(Base);
-    artDecoded = image.png ?
-        backdrop.drawPng(image.bytes, image.size, 0, 0, W, H, cropX, cropY, scale, scale) :
-        backdrop.drawJpg(image.bytes, image.size, 0, 0, W, H, cropX, cropY, scale, scale);
-    if (artDecoded) {
-      static constexpr int rows[] = {0, 32, 54, 74, 96, 147, 176, 239};
-      static constexpr float brightness[] = {.27f, .55f, .88f, .55f, .37f, .26f, .14f, .10f};
-      RGBColor pixels[W];
-      int segment = 0;
-      for (int y = 0; y < H; ++y) {
-        if (segment < 6 && y > rows[segment + 1]) ++segment;
-        const float fraction = float(y - rows[segment]) / (rows[segment + 1] - rows[segment]);
-        const float strength = brightness[segment] + (brightness[segment + 1] - brightness[segment]) * fraction;
-        backdrop.readRectRGB(0, y, W, 1, pixels);
-        for (int x = 0; x < W; ++x) {
-          tint(pixels[x], lroundf(255 * (1 - strength * (.79f + .21f * x / (W - 1)))));
-        }
-        backdrop.pushImage(0, y, W, 1, pixels);
-      }
-    }
-  }
-  if (artDecoded) backdrop.pushSprite(&canvas, 0, 0);
-  return artDecoded;
+  const auto picture = pictureFor(player.art, PictureKind::Backdrop);
+  if (picture) picture->draw(canvas, 0, 0);
+  return bool(picture);
 }
 
 // Draws the receiver switcher ending at the right edge and returns its left edge.

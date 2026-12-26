@@ -8,8 +8,8 @@
 #include <cmath>
 
 namespace ui {
-M5Canvas canvas(&M5.Display), backdrop(&M5.Display), thumbnail(&M5.Display);
-bool backdropReady = false, thumbnailReady = false, smooth = false;
+M5Canvas canvas(&M5.Display);
+bool smooth = false;
 std::vector<Hit> hits;
 
 namespace {
@@ -57,12 +57,6 @@ void loadUi() {
   canvas.setColorDepth(16);
   canvas.setPsram(true);
   canvas.createSprite(W, H);
-  backdrop.setColorDepth(16);
-  backdrop.setPsram(true);
-  backdropReady = backdrop.createSprite(W, H) != nullptr;
-  thumbnail.setColorDepth(16);
-  thumbnail.setPsram(true);
-  thumbnailReady = thumbnail.createSprite(86, 86) != nullptr;
   smooth = titleFont.loadFont(&titleData) && compactTitleFont.loadFont(&compactTitleData) &&
            labelFont.loadFont(&labelData);
   hits.reserve(24);
