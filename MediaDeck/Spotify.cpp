@@ -483,15 +483,10 @@ bool Spotify::readSaved(const String& uri, bool& saved) {
 SpotifyResult Spotify::toggleTrack(const String& uri) {
   if (!spotifyUri(uri, "track")) return SpotifyResult::Failed;
   const bool current = uri == view.trackUri;
-  const auto statusBefore = view.status;
   bool saved = view.saved;
-  if (!(current && view.savedKnown) && !readSaved(uri, saved)) {
-    view.status = statusBefore;
-    return SpotifyResult::Failed;
-  }
+  if (!(current && view.savedKnown) && !readSaved(uri, saved)) return SpotifyResult::Failed;
   JsonDocument response;
   const int status = api(saved ? "DELETE" : "PUT", "/me/library?uris=" + spotifyEncode(uri), "", response);
-  view.status = statusBefore;
   if (!successful(status)) return SpotifyResult::Failed;
   if (current) {
     view.savedKnown = true;
@@ -573,6 +568,8 @@ void Spotify::handle(const Request& request) {
     search(request.kind == RequestKind::MoreSearch);
   } else {
     SpotifyResult result;
+    const auto status = view.status;
+    const auto retryAt = view.retryAt;
     lastFailure = SpotifyFailure::None;
     if (request.kind == RequestKind::ToggleTrack) {
       result = toggleTrack(request.uri);
@@ -584,7 +581,6 @@ void Spotify::handle(const Request& request) {
       result = ok ? SpotifyResult::Success : SpotifyResult::Failed;
       if (ok) nextPoll = millis() + 380;
     }
-    publish(view);
     if (result == SpotifyResult::Failed) {
       portENTER_CRITICAL(&problemLock);
       // A command refused before any request means no device was ready or the control isn't allowed.
@@ -592,7 +588,13 @@ void Spotify::handle(const Request& request) {
                        view.status == SpotifyStatus::ChooseDevice ? SpotifyFailure::NoDevice : SpotifyFailure::Restricted;
       problem.retryAt = view.retryAt;
       portEXIT_CRITICAL(&problemLock);
+      // A toast explains the failure, so the page keeps showing what it did before the command.
+      if (view.status != SpotifyStatus::ChooseDevice) {
+        view.status = status;
+        view.retryAt = retryAt;
+      }
     }
+    publish(view);
     completion = result;
   }
 }

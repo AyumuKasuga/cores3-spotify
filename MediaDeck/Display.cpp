@@ -620,7 +620,7 @@ void updateDeck() {
   if (takeNewArtwork()) changed = true;
   if (const auto currentVoice = voiceStatus(); currentVoice != lastVoiceStatus) {
     lastVoiceStatus = currentVoice;
-    changed = searchShowing();
+    changed |= searchShowing();
   }
   if (String transcript = voiceTakeText(); !transcript.isEmpty() && searchVoice && searchShowing()) {
     searchVoice = false;
