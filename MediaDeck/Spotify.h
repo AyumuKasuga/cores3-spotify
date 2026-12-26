@@ -75,7 +75,7 @@ struct SpotifyFrame {
 };
 
 void startSpotify();
-SpotifyFrame* nextSpotifyFrame();
+std::unique_ptr<SpotifyFrame> nextSpotifyFrame();
 bool spotifyOpen(SpotifyPage page, int offset = 0);
 bool spotifyClose();
 void spotifyWatchLocal(bool watch);

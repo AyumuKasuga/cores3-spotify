@@ -1,5 +1,6 @@
 #include "Discovery.h"
 #include "Pulse.h"
+#include "Tasks.h"
 
 #include <ESPmDNS.h>
 #include <WiFi.h>
@@ -9,14 +10,8 @@
 namespace {
 constexpr char Renderer[] = "urn:schemas-upnp-org:device:MediaRenderer:";
 
-QueueHandle_t sightings = nullptr;
+Mailbox<Service> sightings;
 TaskHandle_t task = nullptr;
-
-void found(Service service) {
-  auto item = std::make_unique<Service>(std::move(service));
-  Service* raw = item.get();
-  if (xQueueSend(sightings, &raw, 0) == pdPASS) item.release();
-}
 
 String header(const String& packet, const char* field) {
   int start = 0;
@@ -50,7 +45,7 @@ void upnpFound(WiFiUDP& udp) {
   const String service = header(packet, "ST");
   const String url = header(packet, "LOCATION");
   const auto address = udp.remoteIP();
-  if (localUrl(url, address) && service.startsWith(Renderer)) found({Protocol::Upnp, address, 0, "", url});
+  if (localUrl(url, address) && service.startsWith(Renderer)) sightings.send({Protocol::Upnp, address, 0, "", url});
 }
 
 String castText(const mdns_result_t& result, const char* key) {
@@ -71,9 +66,9 @@ void castFound(const mdns_result_t& result) {
   model.toLowerCase();
   String deviceName = name;
   deviceName.toLowerCase();
-  found({Protocol::Cast, address, result.port, name, ""});
+  sightings.send({Protocol::Cast, address, result.port, name, ""});
   if (model.indexOf("authentics") >= 0 || deviceName.indexOf("authentics") >= 0) {
-    found({Protocol::Upnp, address, 0, name, "http://" + address.toString() + ":49152/description.xml"});
+    sightings.send({Protocol::Upnp, address, 0, name, "http://" + address.toString() + ":49152/description.xml"});
   }
 }
 
@@ -130,19 +125,13 @@ void discoveryTask(void*) {
 }  // namespace
 
 bool startDiscovery() {
-  sightings = xQueueCreate(20, sizeof(Service*));
-  return sightings && xTaskCreate(discoveryTask, "media-discovery", 6144, nullptr, 1, &task) == pdPASS;
+  return sightings.create(20) && xTaskCreate(discoveryTask, "media-discovery", 6144, nullptr, 1, &task) == pdPASS;
 }
 
 void stopDiscovery() {
   if (task) vTaskDelete(task);
-  if (sightings) vQueueDelete(sightings);
   task = nullptr;
-  sightings = nullptr;
+  sightings.remove();
 }
 
-std::unique_ptr<Service> nextService() {
-  Service* service = nullptr;
-  if (sightings) xQueueReceive(sightings, &service, 0);
-  return std::unique_ptr<Service>(service);
-}
+std::unique_ptr<Service> nextService() { return sightings.receive(); }

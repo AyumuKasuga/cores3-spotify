@@ -1,5 +1,6 @@
 #include "Pictures.h"
 #include "LocalArt.h"
+#include "Tasks.h"
 #include "Ui.h"
 
 #include <algorithm>
@@ -26,7 +27,7 @@ constexpr size_t Backdrops = 3, Covers = 2, Rows = 12;
 Slot slots[Backdrops + Covers + Rows];
 constexpr unsigned MaxQuickPixels = 1200 * 1200;
 uint32_t uses = 0;
-SemaphoreHandle_t lock;
+Mutex lock;
 TaskHandle_t painter;
 std::shared_ptr<const Picture> plain;
 std::atomic<bool> finished{false};
@@ -268,19 +269,17 @@ std::shared_ptr<const Picture> paint(const Artwork& image, PictureKind kind) {
 // Paints the most recently requested picture first, so skipping through tracks doesn't queue up
 // covers that are no longer shown.
 bool paintNext() {
-  xSemaphoreTake(lock, portMAX_DELAY);
   Slot* next = nullptr;
-  for (auto& slot : slots) {
-    if (slot.stage == Stage::Wanted && (!next || slot.used > next->used)) next = &slot;
+  std::shared_ptr<const Artwork> art;
+  {
+    std::lock_guard<Mutex> hold(lock);
+    for (auto& slot : slots) {
+      if (slot.stage == Stage::Wanted && (!next || slot.used > next->used)) next = &slot;
+    }
+    if (!next) return false;
+    art = next->source.lock();
+    next->stage = art ? Stage::Painting : Stage::Empty;
   }
-  if (!next) {
-    xSemaphoreGive(lock);
-    return false;
-  }
-  auto art = next->source.lock();
-  next->stage = art ? Stage::Painting : Stage::Empty;
-  const PictureKind kind = next->kind;
-  xSemaphoreGive(lock);
   if (!art) return true;
 
 #ifdef MEDIADECK_DIAGNOSTICS
@@ -289,14 +288,15 @@ bool paintNext() {
   // Covers decode at normal priority. Huge images drop to idle priority, which lets the idle task
   // feed the watchdog.
   vTaskPrioritySet(nullptr, art->width * art->height <= MaxQuickPixels ? 1 : tskIDLE_PRIORITY);
-  auto picture = paint(*art, kind);
+  auto picture = paint(*art, next->kind);
 #ifdef MEDIADECK_DIAGNOSTICS
   lastMs.store(millis() - started);
 #endif
-  xSemaphoreTake(lock, portMAX_DELAY);
-  next->picture = std::move(picture);
-  next->stage = Stage::Done;
-  xSemaphoreGive(lock);
+  {
+    std::lock_guard<Mutex> hold(lock);
+    next->picture = std::move(picture);
+    next->stage = Stage::Done;
+  }
   finished.store(true);
   return true;
 }
@@ -322,43 +322,44 @@ void startPictures() {
                     i < Backdrops + Covers ? PictureKind::Cover :
                                              PictureKind::Row;
   }
-  lock = xSemaphoreCreateMutex();
   // The stack is in PSRAM because TLS needs the internal RAM. The display loop runs on the other
   // core, so decoding doesn't slow it down.
-  if (lock && xTaskCreatePinnedToCoreWithCaps(pictureTask, "pictures", 10240, nullptr, tskIDLE_PRIORITY, &painter, 0,
-                                              MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS)
+  if (xTaskCreatePinnedToCoreWithCaps(pictureTask, "pictures", 10240, nullptr, tskIDLE_PRIORITY, &painter, 0,
+                                      MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS)
     return;
   painter = nullptr;
 }
 
 std::shared_ptr<const Picture> pictureFor(const std::shared_ptr<const Artwork>& art, PictureKind kind) {
   if (!painter || !art) return {};
+  // An old picture is freed after the lock opens.
   std::shared_ptr<const Picture> picture, dropped;
   bool wake = false;
-  xSemaphoreTake(lock, portMAX_DELAY);
-  Slot* match = nullptr;
-  Slot* oldest = nullptr;
-  for (auto& slot : slots) {
-    if (slot.kind != kind) continue;
-    if (slot.stage != Stage::Empty && !slot.source.owner_before(art) && !art.owner_before(slot.source)) {
-      match = &slot;
-      break;
+  {
+    std::lock_guard<Mutex> hold(lock);
+    Slot* match = nullptr;
+    Slot* oldest = nullptr;
+    for (auto& slot : slots) {
+      if (slot.kind != kind) continue;
+      if (slot.stage != Stage::Empty && !slot.source.owner_before(art) && !art.owner_before(slot.source)) {
+        match = &slot;
+        break;
+      }
+      if (slot.stage != Stage::Painting && (!oldest || slot.used < oldest->used)) oldest = &slot;
     }
-    if (slot.stage != Stage::Painting && (!oldest || slot.used < oldest->used)) oldest = &slot;
+    if (!match && oldest) {
+      match = oldest;
+      dropped = std::move(match->picture);
+      match->picture = nullptr;
+      match->source = art;
+      match->stage = Stage::Wanted;
+      wake = true;
+    }
+    if (match) {
+      match->used = ++uses;
+      picture = match->picture;
+    }
   }
-  if (!match && oldest) {
-    match = oldest;
-    dropped = std::move(match->picture);
-    match->picture = nullptr;
-    match->source = art;
-    match->stage = Stage::Wanted;
-    wake = true;
-  }
-  if (match) {
-    match->used = ++uses;
-    picture = match->picture;
-  }
-  xSemaphoreGive(lock);
   if (wake) xTaskNotifyGive(painter);
   return picture;
 }

@@ -2,6 +2,7 @@
 #include "Lan.h"
 #include "Release.h"
 #include "Spotify.h"
+#include "Tasks.h"
 #include "UpdateKey.h"
 #include "Version.h"
 
@@ -26,8 +27,7 @@ constexpr uint32_t FirstCheckMs = 120000, CheckEveryMs = 24UL * 60 * 60 * 1000;
 constexpr size_t MaxSignature = 160;
 enum class Job { Check, QuietCheck, Install };
 
-SemaphoreHandle_t lock = nullptr;
-UpdateStatus status;
+Shared<UpdateStatus> status;
 ReleaseInfo release;
 bool localRelease = false;
 std::atomic<bool> busy{false};
@@ -36,15 +36,8 @@ uint32_t nextCheck = FirstCheckMs;
 
 bool configured() { return strlen(MEDIADECK_UPDATE_REPO) > 0 && strlen(UpdatePublicKey) > 0; }
 
-template <typename Change>
-void update(Change change) {
-  xSemaphoreTake(lock, portMAX_DELAY);
-  change(status);
-  xSemaphoreGive(lock);
-}
-
 void fail(const char* message) {
-  update([&](UpdateStatus& state) {
+  status.update([&](UpdateStatus& state) {
     state.phase = UpdatePhase::Failed;
     state.error = message;
   });
@@ -96,7 +89,7 @@ void check(bool quiet) {
                        "application/vnd.github+json");
   if (code != 200) {
     if (quiet) {
-      update([](UpdateStatus& state) { state.phase = UpdatePhase::Idle; });
+      status.update([](UpdateStatus& state) { state.phase = UpdatePhase::Idle; });
     } else {
       fail(code == 404                ? "No release published yet" :
            code == 403 || code == 429 ? "GitHub limit reached. Try later." :
@@ -114,14 +107,14 @@ void check(bool quiet) {
   ReleaseInfo latest;
   if (deserializeJson(data, body, DeserializationOption::Filter(filter)) ||
       !parseRelease(data.as<JsonVariantConst>(), latest)) {
-    if (quiet) update([](UpdateStatus& state) { state.phase = UpdatePhase::Idle; });
+    if (quiet) status.update([](UpdateStatus& state) { state.phase = UpdatePhase::Idle; });
     else fail("The latest release has no firmware");
     return;
   }
   const bool newer = versionNewer(latest.tag, MEDIADECK_VERSION);
   release = latest;
   localRelease = false;
-  update([&](UpdateStatus& state) {
+  status.update([&](UpdateStatus& state) {
     state.phase = newer ? UpdatePhase::Available : UpdatePhase::UpToDate;
     state.latest = latest.tag;
   });
@@ -148,7 +141,7 @@ bool readSignature(std::vector<uint8_t>& signature) {
 }
 
 void install() {
-  update([](UpdateStatus& state) {
+  status.update([](UpdateStatus& state) {
     state.phase = UpdatePhase::Downloading;
     state.progress = 0;
   });
@@ -186,7 +179,7 @@ void install() {
     if (Update.write(buffer.get(), count) != size_t(count)) break;
     received += count;
     const int percent = int64_t(received) * 100 / size;
-    update([&](UpdateStatus& state) { state.progress = percent; });
+    status.update([&](UpdateStatus& state) { state.progress = percent; });
   }
   uint8_t hash[32];
   mbedtls_sha256_finish(&sha, hash);
@@ -202,7 +195,7 @@ void install() {
     return fail("Update rejected: bad signature");
   }
   if (!Update.end()) return fail("Couldn't install the update");
-  update([](UpdateStatus& state) { state.phase = UpdatePhase::Restarting; });
+  status.update([](UpdateStatus& state) { state.phase = UpdatePhase::Restarting; });
   delay(1500);
   ESP.restart();
 }
@@ -223,9 +216,9 @@ void worker(void* argument) {
 
 bool run(Job job) {
   const bool allowed = configured() || (job == Job::Install && localRelease && strlen(UpdatePublicKey) > 0);
-  if (!lock || !allowed || WiFi.status() != WL_CONNECTED || busy.exchange(true)) return false;
+  if (!allowed || WiFi.status() != WL_CONNECTED || busy.exchange(true)) return false;
   if (job != Job::QuietCheck) {
-    update([&](UpdateStatus& state) {
+    status.update([&](UpdateStatus& state) {
       state.phase = job == Job::Install ? UpdatePhase::Downloading : UpdatePhase::Checking;
       state.progress = 0;
       state.error = "";
@@ -239,17 +232,10 @@ bool run(Job job) {
 }  // namespace
 
 void startUpdater() {
-  lock = xSemaphoreCreateMutex();
-  status.phase = configured() ? UpdatePhase::Idle : UpdatePhase::Unavailable;
+  status.update([](UpdateStatus& state) { state.phase = configured() ? UpdatePhase::Idle : UpdatePhase::Unavailable; });
 }
 
-UpdateStatus updateStatus() {
-  if (!lock) return {};
-  xSemaphoreTake(lock, portMAX_DELAY);
-  UpdateStatus copy = status;
-  xSemaphoreGive(lock);
-  return copy;
-}
+UpdateStatus updateStatus() { return status.copy(); }
 
 bool updateCheck() { return run(Job::Check); }
 
@@ -280,10 +266,10 @@ void updateKeepHealthy() {
 
 #ifdef MEDIADECK_DIAGNOSTICS
 void updateOfferLocal(const String& baseUrl) {
-  if (!lock || busy.load() || strlen(UpdatePublicKey) == 0) return;
+  if (busy.load() || strlen(UpdatePublicKey) == 0) return;
   release = {"local build", baseUrl + "/" + ReleaseBinary, baseUrl + "/" + ReleaseSignature, 0};
   localRelease = true;
-  update([](UpdateStatus& state) {
+  status.update([](UpdateStatus& state) {
     state.phase = UpdatePhase::Available;
     state.latest = "local build";
     state.error = "";

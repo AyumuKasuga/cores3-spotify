@@ -43,7 +43,7 @@ void updateDeck();
 void startNetwork();
 void pollSerial();
 Connection connectionStatus();
-Frame* nextFrame();
+std::unique_ptr<Frame> nextFrame();
 bool queueControl(const String& player, Control control, int value = 0);
 CommandResult commandResult();
 void networkDisplaySleep(bool sleep);

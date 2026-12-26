@@ -1,4 +1,5 @@
 #include "WifiLink.h"
+#include "Tasks.h"
 
 #include <ArduinoJson.h>
 #include <Preferences.h>
@@ -16,9 +17,8 @@ struct WifiRequest {
   WifiRequestKind kind;
   String ssid, password;
 };
-QueueHandle_t wifiRequests = nullptr;
-SemaphoreHandle_t wifiLock = nullptr;
-WifiState shared;
+Mailbox<WifiRequest> wifiRequests;
+Shared<WifiState> shared;
 std::atomic<uint8_t> disconnectReason{0};
 
 // Progress through the networks to try. `candidates` holds indexes into `networks`.
@@ -47,21 +47,14 @@ void saveLastNetwork(const String& ssid) {
   if (!ssid.isEmpty() && preferences.getString("last") != ssid) preferences.putString("last", ssid);
 }
 
-template <typename Change>
-void updateShared(Change change) {
-  xSemaphoreTake(wifiLock, portMAX_DELAY);
-  change(shared);
-  xSemaphoreGive(wifiLock);
-}
-
 void publishSaved() {
   std::vector<String> names;
   for (const auto& network : networks) names.push_back(network.ssid);
-  updateShared([&](WifiState& state) { state.saved = std::move(names); });
+  shared.update([&](WifiState& state) { state.saved = std::move(names); });
 }
 
 std::vector<WifiSighting> scanNetworks() {
-  updateShared([](WifiState& state) { state.scanning = true; });
+  shared.update([](WifiState& state) { state.scanning = true; });
   std::vector<WifiSighting> seen;
   const int count = WiFi.scanNetworks(false, false);
   for (int i = 0; i < count; ++i) {
@@ -74,7 +67,7 @@ std::vector<WifiSighting> scanNetworks() {
   }
   WiFi.scanDelete();
   std::sort(seen.begin(), seen.end(), [](const auto& a, const auto& b) { return a.rssi > b.rssi; });
-  updateShared([&](WifiState& state) {
+  shared.update([&](WifiState& state) {
     state.scan = seen;
     state.scanning = false;
   });
@@ -104,7 +97,7 @@ void startJoin(const WifiNetwork& network) {
 
 // Tries a network the user picked on the display, and saves it once it connects.
 bool joinRequested(const WifiRequest& request) {
-  updateShared([](WifiState& state) { state.join = WifiJoin::Joining; });
+  shared.update([](WifiState& state) { state.join = WifiJoin::Joining; });
   startJoin({request.ssid, request.password});
   const uint32_t started = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - started < 15000) {
@@ -123,30 +116,19 @@ bool joinRequested(const WifiRequest& request) {
     outcome = joinFailure();
     WiFi.disconnect(false, false);
   }
-  updateShared([&](WifiState& state) {
+  shared.update([&](WifiState& state) {
     state.join = outcome;
     state.ssid = WiFi.status() == WL_CONNECTED ? WiFi.SSID() : "";
     state.ip = WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : "";
   });
   return WiFi.status() == WL_CONNECTED;
 }
-
-bool sendWifi(WifiRequest request) {
-  if (!wifiRequests) return false;
-  auto item = std::make_unique<WifiRequest>(std::move(request));
-  WifiRequest* raw = item.get();
-  if (xQueueSend(wifiRequests, &raw, 0) != pdPASS) return false;
-  item.release();
-  return true;
-}
 }  // namespace
 
 bool startWifi() {
   preferences.begin("mediadeck", false);
   networks = loadNetworks();
-  wifiRequests = xQueueCreate(2, sizeof(WifiRequest*));
-  wifiLock = xSemaphoreCreateMutex();
-  return wifiRequests && wifiLock;
+  return wifiRequests.create(2);
 }
 
 void beginWifi() {
@@ -162,9 +144,8 @@ void beginWifi() {
 bool hasSavedWifi() { return !networks.empty(); }
 
 void handleWifiRequest() {
-  WifiRequest* raw;
-  if (xQueueReceive(wifiRequests, &raw, 0) != pdPASS) return;
-  std::unique_ptr<WifiRequest> request(raw);
+  const auto request = wifiRequests.receive();
+  if (!request) return;
   if (request->kind == WifiRequestKind::Scan) {
     scanNetworks();
   } else if (request->kind == WifiRequestKind::Join) {
@@ -186,14 +167,14 @@ void wifiConnected() {
   attempting = resuming = false;
   nextScan = 0;
   saveLastNetwork(WiFi.SSID());
-  updateShared([](WifiState& state) {
+  shared.update([](WifiState& state) {
     state.ssid = WiFi.SSID();
     state.ip = WiFi.localIP().toString();
   });
 }
 
 void wifiLost() {
-  updateShared([](WifiState& state) { state.ssid = state.ip = ""; });
+  shared.update([](WifiState& state) { state.ssid = state.ip = ""; });
   // Give the driver's own reconnect to the same network a chance first.
   attempting = !rejoinNow;
   attemptAt = millis();
@@ -251,19 +232,13 @@ bool configureWifi(const String& input) {
 
 int wifiRssi() { return WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0; }
 
-WifiState wifiState() {
-  if (!wifiLock) return {};
-  xSemaphoreTake(wifiLock, portMAX_DELAY);
-  WifiState copy = shared;
-  xSemaphoreGive(wifiLock);
-  return copy;
-}
+WifiState wifiState() { return shared.copy(); }
 
-bool wifiScan() { return sendWifi({WifiRequestKind::Scan, "", ""}); }
+bool wifiScan() { return wifiRequests.send({WifiRequestKind::Scan, "", ""}); }
 bool wifiJoin(const String& ssid, const String& password) {
   if (!validWifi(ssid, password)) return false;
   // Show the join as started right away so the display never reads an older result.
-  if (wifiLock) updateShared([](WifiState& state) { state.join = WifiJoin::Joining; });
-  return sendWifi({WifiRequestKind::Join, ssid, password});
+  shared.update([](WifiState& state) { state.join = WifiJoin::Joining; });
+  return wifiRequests.send({WifiRequestKind::Join, ssid, password});
 }
-bool wifiForget(const String& ssid) { return sendWifi({WifiRequestKind::Forget, ssid, ""}); }
+bool wifiForget(const String& ssid) { return wifiRequests.send({WifiRequestKind::Forget, ssid, ""}); }

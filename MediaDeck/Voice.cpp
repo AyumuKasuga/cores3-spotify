@@ -2,6 +2,7 @@
 #include "Countdown.h"
 #include "Lan.h"
 #include "Spotify.h"
+#include "Tasks.h"
 
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
@@ -41,7 +42,7 @@ constexpr float NoSpeechProbability = 0.6f;
 std::atomic<int> lastLoudWindows{0}, lastPeakRms{0};
 #endif
 TaskHandle_t worker;
-QueueHandle_t transcripts;
+Mailbox<String> transcripts;
 
 String loadKey() {
   Preferences settings;
@@ -142,12 +143,11 @@ VoiceStatus runVoice() {
   bool speech = !segments.size();
   for (JsonVariantConst segment : segments) speech |= (segment["no_speech_prob"] | 0.0f) <= NoSpeechProbability;
   if (!speech) return VoiceStatus::NoSpeech;
-  auto text = std::make_unique<String>(data["text"] | "");
-  text->trim();
-  if (text->isEmpty()) return VoiceStatus::NoSpeech;
-  if (text->length() > MaxSearchQuery) return VoiceStatus::Error;
-  String* ptr = text.get();
-  if (xQueueSend(transcripts, &ptr, 0) == pdPASS) text.release();
+  String text = data["text"] | "";
+  text.trim();
+  if (text.isEmpty()) return VoiceStatus::NoSpeech;
+  if (text.length() > MaxSearchQuery) return VoiceStatus::Error;
+  transcripts.send(std::move(text));
   return VoiceStatus::Idle;
 }
 
@@ -160,10 +160,8 @@ void voiceTask(void*) {
 }  // namespace
 
 void startVoice() {
-  transcripts = xQueueCreate(1, sizeof(String*));
-  if (transcripts && xTaskCreate(voiceTask, "voice-search", 10000, nullptr, 1, &worker) == pdPASS) return;
-  if (transcripts) vQueueDelete(transcripts);
-  transcripts = nullptr;
+  if (transcripts.create(1) && xTaskCreate(voiceTask, "voice-search", 10000, nullptr, 1, &worker) == pdPASS) return;
+  transcripts.remove();
   worker = nullptr;
   status.store(VoiceStatus::Error);
 }
@@ -190,10 +188,8 @@ void voiceCancel() {
   if (status.load() == VoiceStatus::Recording) action.store(Capture::Cancel);
 }
 String voiceTakeText() {
-  String* ptr;
-  if (!transcripts || xQueueReceive(transcripts, &ptr, 0) != pdPASS) return "";
-  std::unique_ptr<String> text(ptr);
-  return std::move(*text);
+  const auto text = transcripts.receive();
+  return text ? std::move(*text) : String();
 }
 
 #ifdef MEDIADECK_DIAGNOSTICS

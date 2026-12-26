@@ -2,6 +2,7 @@
 #include "Discovery.h"
 #include "LocalArt.h"
 #include "Pulse.h"
+#include "Tasks.h"
 #include "Upnp.h"
 #include "WifiLink.h"
 
@@ -16,7 +17,7 @@ constexpr size_t MaxDevices = 12;
 constexpr size_t MaxCastConnections = 2;
 
 struct Command {
-  char player[32];
+  String player;
   Control control;
   int value;
 };
@@ -42,7 +43,8 @@ struct Target {
   }
 };
 
-QueueHandle_t frames = nullptr, commands = nullptr;
+Mailbox<Frame> frames;
+Mailbox<Command> commands;
 std::atomic<Connection> status{Connection::Setup};
 std::atomic<CommandResult> result{CommandResult::None};
 std::atomic<bool> displaySleeping{false};
@@ -65,8 +67,8 @@ void registerSightings() {
 }
 
 void publish() {
-  auto frame = std::make_unique<Frame>();
-  frame->sampled = millis();
+  Frame frame;
+  frame.sampled = millis();
   for (const auto& entry : targets) {
     const Target& target = *entry.second;
     const Media* media = target.selected();
@@ -91,21 +93,18 @@ void publish() {
     if (snapshot.state == "playing" && snapshot.position >= 0) {
       const uint32_t start =
           media == &target.cast.media && target.cast.positionAt ? target.cast.positionAt : media->updated;
-      snapshot.position += (frame->sampled - start) / 1000;
+      snapshot.position += (frame.sampled - start) / 1000;
       if (snapshot.duration > 0) snapshot.position = std::min(snapshot.position, snapshot.duration);
     }
     // Artwork waits until the display wakes, so standby doesn't download images.
     if (!displaySleeping.load()) snapshot.art = artworkFor(snapshot.artKey);
-    frame->players.push_back(std::move(snapshot));
+    frame.players.push_back(std::move(snapshot));
   }
-  Frame* stale;
-  if (xQueueReceive(frames, &stale, 0) == pdPASS) delete stale;
-  Frame* ready = frame.get();
-  if (xQueueSend(frames, &ready, 0) == pdPASS) frame.release();
+  frames.sendLatest(std::move(frame));
 }
 
 CommandResult run(const Command& command) {
-  auto found = targets.find(String(command.player));
+  auto found = targets.find(command.player);
   if (found == targets.end()) return CommandResult::Gone;
   auto& target = *found->second;
   const Media* media = target.control(command.control);
@@ -140,11 +139,10 @@ void networkTask(void*) {
   for (;;) {
     pulse(Worker::Network);
     handleWifiRequest();
-    Command command;
-    const bool ready = xQueueReceive(commands, &command, pdMS_TO_TICKS(40)) == pdPASS;
+    const auto command = commands.receive(40);
     if (WiFi.status() != WL_CONNECTED) {
       status = hasSavedWifi() ? Connection::Wifi : Connection::Setup;
-      if (ready) result = CommandResult::Offline;
+      if (command) result = CommandResult::Offline;
       if (online) {
         for (auto& entry : targets) entry.second->cast.close();
         targets.clear();
@@ -163,8 +161,8 @@ void networkTask(void*) {
     }
     status = Connection::Synced;
     registerSightings();
-    if (ready) {
-      const CommandResult outcome = run(command);
+    if (command) {
+      const CommandResult outcome = run(*command);
       publish();
       result = outcome;
       lastFrame = millis();
@@ -207,32 +205,20 @@ void networkTask(void*) {
 void startNetwork() {
   const bool wifiReady = startWifi();
   status = hasSavedWifi() ? Connection::Wifi : Connection::Setup;
-  frames = xQueueCreate(1, sizeof(Frame*));
-  commands = xQueueCreate(1, sizeof(Command));
-  if (wifiReady && frames && commands && startDiscovery() &&
+  if (wifiReady && frames.create(1) && commands.create(1) && startDiscovery() &&
       xTaskCreate(networkTask, "media-net", 16500, nullptr, 1, nullptr) == pdPASS)
     return;
   stopDiscovery();
-  if (commands) vQueueDelete(commands);
-  if (frames) vQueueDelete(frames);
-  frames = commands = nullptr;
+  commands.remove();
+  frames.remove();
   status = Connection::Error;
 }
 
 Connection connectionStatus() { return status.load(); }
 
-Frame* nextFrame() {
-  Frame* frame = nullptr;
-  if (frames) xQueueReceive(frames, &frame, 0);
-  return frame;
-}
+std::unique_ptr<Frame> nextFrame() { return frames.receive(); }
 
-bool queueControl(const String& player, Control control, int value) {
-  if (!commands || player.length() >= sizeof(Command::player)) return false;
-  Command command{{}, control, value};
-  player.toCharArray(command.player, sizeof(command.player));
-  return xQueueSend(commands, &command, 0) == pdPASS;
-}
+bool queueControl(const String& player, Control control, int value) { return commands.send({player, control, value}); }
 
 CommandResult commandResult() { return result.exchange(CommandResult::None); }
 void networkDisplaySleep(bool sleep) { displaySleeping.store(sleep); }

@@ -3,6 +3,7 @@
 #include "SpotifyParse.h"
 #include "Lan.h"
 #include "LocalArt.h"
+#include "Tasks.h"
 
 #include <ArduinoJson.h>
 #include <Preferences.h>
@@ -57,10 +58,10 @@ struct Request {
   String uri;
 };
 
-QueueHandle_t requests, responses;
+Mailbox<Request> requests;
+Mailbox<SpotifyFrame> responses;
 std::atomic<SpotifyResult> completion{SpotifyResult::None};
-SpotifyProblem problem;
-portMUX_TYPE problemLock = portMUX_INITIALIZER_UNLOCKED;
+Shared<SpotifyProblem> problem;
 std::atomic<bool> watchingLocal{false};
 std::atomic<bool> watchingOutputs{false};
 std::atomic<bool> sleepingDisplay{false};
@@ -120,22 +121,7 @@ SpotifyAccount readAccount(String* outputId = nullptr) {
   return account;
 }
 
-bool enqueue(Request request) {
-  if (!requests) return false;
-  auto item = std::make_unique<Request>(std::move(request));
-  Request* ptr = item.get();
-  if (xQueueSend(requests, &ptr, 0) != pdPASS) return false;
-  item.release();
-  return true;
-}
-
-void publish(const SpotifyFrame& view) {
-  SpotifyFrame* old;
-  if (xQueueReceive(responses, &old, 0) == pdPASS) delete old;
-  auto frame = std::make_unique<SpotifyFrame>(view);
-  SpotifyFrame* ptr = frame.get();
-  if (xQueueSend(responses, &ptr, 0) == pdPASS) frame.release();
-}
+void publish(const SpotifyFrame& view) { responses.sendLatest(view); }
 
 class Spotify {
  public:
@@ -531,9 +517,7 @@ void Spotify::handle(const Request& request) {
 #endif
     if (!reply.ok()) {
       result = SpotifyResult::Failed;
-      portENTER_CRITICAL(&problemLock);
-      problem = {reply.failure, reply.retry};
-      portEXIT_CRITICAL(&problemLock);
+      problem.update([&](SpotifyProblem& last) { last = {reply.failure, reply.retry}; });
     }
     publish(view);
     completion = result;
@@ -548,15 +532,11 @@ void Spotify::loop() {
   bool wasSleeping = false;
   for (;;) {
     pulse(Worker::Spotify);
-    Request* raw;
     if (unsavedRefresh && !nextSave.left(millis())) {
       unsavedRefresh = !writeAccount(account);
       nextSave.start(millis(), 60000);
     }
-    if (xQueueReceive(requests, &raw, pdMS_TO_TICKS(160)) == pdPASS) {
-      std::unique_ptr<Request> request(raw);
-      handle(*request);
-    }
+    if (const auto request = requests.receive(160)) handle(*request);
     const bool watch = watchingLocal.load() && !account.id.isEmpty();
     if (watch && !wasWatching && !active) nextPoll.stop();
     wasWatching = watch;
@@ -604,9 +584,7 @@ uint32_t Spotify::pollDelay() const {
 }  // namespace
 
 void startSpotify() {
-  requests = xQueueCreate(5, sizeof(Request*));
-  responses = xQueueCreate(1, sizeof(SpotifyFrame*));
-  if (requests && responses &&
+  if (requests.create(5) && responses.create(1) &&
       xTaskCreate(
           [](void*) {
             Spotify spotify;
@@ -614,55 +592,45 @@ void startSpotify() {
           },
           "spotify", 17800, nullptr, 1, nullptr) == pdPASS)
     return;
-  if (requests) vQueueDelete(requests);
-  if (responses) vQueueDelete(responses);
-  requests = responses = nullptr;
+  requests.remove();
+  responses.remove();
 }
 
-SpotifyFrame* nextSpotifyFrame() {
-  SpotifyFrame* frame = nullptr;
-  if (responses) xQueueReceive(responses, &frame, 0);
-  return frame;
-}
+std::unique_ptr<SpotifyFrame> nextSpotifyFrame() { return responses.receive(); }
 
-bool spotifyOpen(SpotifyPage page, int offset) { return enqueue({RequestKind::Open, page, offset, Play, ""}); }
-bool spotifyClose() { return enqueue({RequestKind::Close, SpotifyPage::NowPlaying, 0, Play, ""}); }
+bool spotifyOpen(SpotifyPage page, int offset) { return requests.send({RequestKind::Open, page, offset, Play, ""}); }
+bool spotifyClose() { return requests.send({RequestKind::Close, SpotifyPage::NowPlaying, 0, Play, ""}); }
 void spotifyWatchLocal(bool watch) { watchingLocal.store(watch); }
 void spotifyWatchOutputs(bool watch) { watchingOutputs.store(watch); }
 void spotifyDisplaySleep(bool sleep) { sleepingDisplay.store(sleep); }
 void spotifyPause(bool pause) { paused.store(pause); }
 SpotifyOutputs spotifyOutputs() { return outputs.load(); }
 bool spotifyPlayItem(const String& uri) {
-  return enqueue({RequestKind::PlayItem, SpotifyPage::NowPlaying, 0, Play, uri});
+  return requests.send({RequestKind::PlayItem, SpotifyPage::NowPlaying, 0, Play, uri});
 }
 bool spotifySearch(const String& query) {
   return !query.isEmpty() && query.length() <= MaxSearchQuery &&
-         enqueue({RequestKind::Search, SpotifyPage::Search, 0, Play, query});
+         requests.send({RequestKind::Search, SpotifyPage::Search, 0, Play, query});
 }
-bool spotifyMoreSearch() { return enqueue({RequestKind::MoreSearch, SpotifyPage::Search, 0, Play, ""}); }
+bool spotifyMoreSearch() { return requests.send({RequestKind::MoreSearch, SpotifyPage::Search, 0, Play, ""}); }
 bool spotifySelectDevice(const String& id) {
-  return enqueue({RequestKind::SelectDevice, SpotifyPage::Devices, 0, Play, id});
+  return requests.send({RequestKind::SelectDevice, SpotifyPage::Devices, 0, Play, id});
 }
 bool spotifyControl(const String& playerId, Control action, int value) {
-  return enqueue({RequestKind::Control, SpotifyPage::NowPlaying, value, action, playerId});
+  return requests.send({RequestKind::Control, SpotifyPage::NowPlaying, value, action, playerId});
 }
 bool spotifyToggleTrack(const String& uri) {
-  return enqueue({RequestKind::ToggleTrack, SpotifyPage::NowPlaying, 0, Like, uri});
+  return requests.send({RequestKind::ToggleTrack, SpotifyPage::NowPlaying, 0, Like, uri});
 }
 SpotifyResult spotifyResult() { return completion.exchange(SpotifyResult::None); }
-SpotifyProblem spotifyProblem() {
-  portENTER_CRITICAL(&problemLock);
-  const SpotifyProblem copy = problem;
-  portEXIT_CRITICAL(&problemLock);
-  return copy;
-}
+SpotifyProblem spotifyProblem() { return problem.copy(); }
 bool saveSpotifyLogin(const String& payload) {
   JsonDocument data;
   if (deserializeJson(data, payload)) return false;
   return writeAccount({data["id"] | "", data["refresh"] | ""});
 }
 SpotifyAccount spotifyAccount() { return readAccount(); }
-bool spotifyForgetOutput() { return enqueue({RequestKind::ForgetOutput, SpotifyPage::NowPlaying, 0, Play, ""}); }
+bool spotifyForgetOutput() { return requests.send({RequestKind::ForgetOutput, SpotifyPage::NowPlaying, 0, Play, ""}); }
 bool forgetSpotifyLogin() {
   Preferences store;
   return store.begin("mediadeck-spot", false) && store.clear();

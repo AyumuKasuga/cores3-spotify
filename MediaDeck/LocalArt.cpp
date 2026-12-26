@@ -1,5 +1,6 @@
 #include "LocalArt.h"
 #include "Lan.h"
+#include "Tasks.h"
 
 #include <atomic>
 #include <esp_heap_caps.h>
@@ -19,8 +20,8 @@ struct Entry {
 
 // Room for the current artwork plus a screen of search thumbnails and scrolling headroom.
 Entry cache[12];
-QueueHandle_t requests;
-SemaphoreHandle_t cacheLock;
+Mutex cacheLock;
+Mailbox<Entry*> requests;
 std::atomic<bool> arrived{false};
 
 class ArtBuffer : public Sink {
@@ -84,37 +85,33 @@ std::shared_ptr<Artwork> downloadArtwork(const String& url) {
 
 void artworkTask(void*) {
   for (;;) {
-    Entry* entry;
-    if (xQueueReceive(requests, &entry, pdMS_TO_TICKS(KeepOpenMs)) != pdPASS) {
+    auto request = requests.receive(KeepOpenMs);
+    if (!request) {
       artRelease();
-      if (xQueueReceive(requests, &entry, portMAX_DELAY) != pdPASS) continue;
+      request = requests.receive(WaitForever);
+      if (!request) continue;
     }
+    Entry* entry = *request;
     // The slot and its URL stay in place until the download completes.
     auto image = downloadArtwork(entry->url);
-    xSemaphoreTake(cacheLock, portMAX_DELAY);
+    std::lock_guard<Mutex> hold(cacheLock);
     entry->image = std::move(image);
     entry->failed = entry->image ? 0 : millis();
     entry->pending = false;
     if (entry->image) arrived.store(true);
-    xSemaphoreGive(cacheLock);
   }
 }
 }  // namespace
 
 void startArtwork() {
-  cacheLock = xSemaphoreCreateMutex();
-  requests = xQueueCreate(4, sizeof(Entry*));
-  if (cacheLock && requests && xTaskCreate(artworkTask, "media-art", 8192, nullptr, 1, nullptr) == pdPASS) return;
-  if (requests) vQueueDelete(requests);
-  if (cacheLock) vSemaphoreDelete(cacheLock);
-  requests = nullptr;
-  cacheLock = nullptr;
+  if (requests.create(4) && xTaskCreate(artworkTask, "media-art", 8192, nullptr, 1, nullptr) == pdPASS) return;
+  requests.remove();
 }
 
 std::shared_ptr<const Artwork> artworkFor(const String& url) {
-  if (!requests || url.length() > 900 || (!url.startsWith("https://") && !url.startsWith("http://"))) return {};
+  if (url.length() > 900 || (!url.startsWith("https://") && !url.startsWith("http://"))) return {};
   if (url.startsWith("https://") && !tlsReady()) return {};
-  xSemaphoreTake(cacheLock, portMAX_DELAY);
+  std::lock_guard<Mutex> hold(cacheLock);
   const uint32_t now = millis();
   Entry* entry = nullptr;
   Entry* oldest = nullptr;
@@ -127,7 +124,7 @@ std::shared_ptr<const Artwork> artworkFor(const String& url) {
         (!oldest || candidate.url.isEmpty() || (!oldest->url.isEmpty() && now - candidate.used > now - oldest->used)))
       oldest = &candidate;
   }
-  if (!entry && oldest && uxQueueSpacesAvailable(requests)) {
+  if (!entry && oldest && !requests.full()) {
     *oldest = Entry{};
     oldest->url = url;
     entry = oldest;
@@ -137,10 +134,9 @@ std::shared_ptr<const Artwork> artworkFor(const String& url) {
     entry->used = now;
     image = entry->image;
     if (!image && !entry->pending && (!entry->failed || now - entry->failed >= RetryDelay)) {
-      entry->pending = xQueueSend(requests, &entry, 0) == pdPASS;
+      entry->pending = requests.send(entry);
     }
   }
-  xSemaphoreGive(cacheLock);
   return image;
 }
 

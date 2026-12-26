@@ -620,14 +620,14 @@ void updateDeck() {
     submitSearch(std::move(transcript));
     changed = true;
   }
-  if (Frame* next = nextFrame()) {
-    model.reset(next);
+  if (auto next = nextFrame()) {
+    model = std::move(next);
     changed = true;
   }
-  if (SpotifyFrame* next = nextSpotifyFrame()) {
-    spotify.reset(next);
-    if (searchShowing() && next->page == SpotifyPage::Search && next->searchQuery == searchText) {
-      searchBusy = next->searching;
+  if (auto next = nextSpotifyFrame()) {
+    spotify = std::move(next);
+    if (searchShowing() && spotify->page == SpotifyPage::Search && spotify->searchQuery == searchText) {
+      searchBusy = spotify->searching;
     }
     changed = true;
   }
