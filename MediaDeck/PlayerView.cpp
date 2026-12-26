@@ -72,12 +72,12 @@ bool connected() {
   return connectionStatus() == Connection::Synced && model && millis() - model->sampled < 8000;
 }
 
+bool spotifyFresh() {
+  return spotify && spotify->status == SpotifyStatus::Ready && spotify->sampled && millis() - spotify->sampled < 14000;
+}
+
 bool controlOnline(const Player& p) {
-  if (p.kind == "spotify") {
-    return connectionStatus() == Connection::Synced && spotify && spotify->status == SpotifyStatus::Ready &&
-           millis() - spotify->sampled < 14000;
-  }
-  return connected();
+  return p.kind == "spotify" ? connectionStatus() == Connection::Synced && spotifyFresh() : connected();
 }
 
 void transport(const Player& p, bool showDisabled) {

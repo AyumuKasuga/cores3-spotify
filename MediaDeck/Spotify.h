@@ -16,6 +16,11 @@ struct SpotifyProblem {
   Countdown retry;
 };
 
+// Playlists, songs, and devices per page, and new search results per request.
+constexpr int SpotifyPageSize = 4;
+// The longest search, in bytes.
+constexpr unsigned MaxSearchQuery = 160;
+
 struct SpotifyItem {
   String name, subtitle, uri, type, artUrl;
 };

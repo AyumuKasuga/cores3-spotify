@@ -69,6 +69,7 @@ bool parsePlayback(JsonVariantConst data, SpotifyPlayback& out) {
   const JsonVariantConst item = data["item"];
   out.uri = item["uri"] | "";
   out.link = item["external_urls"]["spotify"] | "";
+  if (!out.link.startsWith("https://open.spotify.com/")) out.link = "";
   player.name = device["name"] | "";
   player.kind = "spotify";
   player.source = "Spotify";

@@ -253,11 +253,9 @@ void render() {
   spotifyWatchLocal(!showingSpotify && localSpotify);
   const bool usingSearch = searchShowing() && (voiceBusy() || searchEditing || searchBusy);
   const uint32_t now = millis();
-  const bool spotifyFresh = spotify && spotify->status == SpotifyStatus::Ready &&
-                            spotify->sampled && now - spotify->sampled < 14000;
   const bool localPlaying = std::any_of(devices.begin(), devices.end(),
                                         [](const Player* p) { return playing(*p); });
-  const bool spotifyPlaying = spotifyFresh && playing(spotify->player);
+  const bool spotifyPlaying = spotifyFresh() && playing(spotify->player);
   const bool busy = usingSearch || pending || spotifyPending;
   const bool noOutputs = online && !busy && !local && lastOutputs == SpotifyOutputs::Empty;
   // Idle standby needs no network or output: an hour without playback or touch is enough.
@@ -356,9 +354,7 @@ void tap(int x, int y) {
         spotifyClose();
       } else if (action == Local::SpotifyLink) {
         if (!openSpotifyLink.isEmpty()) openSpotifyLink = "";
-        else if (spotify && spotify->spotifyLink.startsWith("https://open.spotify.com/")) {
-          openSpotifyLink = spotify->spotifyLink;
-        }
+        else if (spotify) openSpotifyLink = spotify->spotifyLink;
       } else if (action == Local::SpotifyItem && spotify && !spotifyPending &&
                  !searchBusy && index >= 0 && size_t(index) < spotify->items.size()) {
         spotifyStarting = spotifyPending = spotifyPlayItem(spotify->items[index].uri);
@@ -403,7 +399,7 @@ bool turnPage(int direction) {
   if (!showingSpotify || !spotify || spotifyPending || spotify->page != spotifyTab || searchShowing() ||
       spotifyTab == SpotifyPage::NowPlaying || !openSpotifyLink.isEmpty()) return false;
   if (direction > 0 ? !spotify->more : spotify->offset <= 0) return false;
-  const int offset = std::max(0, spotify->offset + direction * 4);
+  const int offset = std::max(0, spotify->offset + direction * SpotifyPageSize);
   spotify.reset();
   spotifyOpen(spotifyTab, offset);
   return true;

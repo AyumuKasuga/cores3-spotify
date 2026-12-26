@@ -32,6 +32,16 @@ TEST(search_words_and_ranking) {
   CHECK(searchScore({"Davis Cup", "Miles Away", "", "track", ""}, query) == 4);
 }
 
+TEST(playback_keeps_only_links_to_spotify) {
+  const auto data = json(R"({
+    "device": {"id": "abc", "is_active": true},
+    "item": {"name": "So What", "external_urls": {"spotify": "https://example.com/track/x"}}
+  })");
+  SpotifyPlayback playback;
+  CHECK(parsePlayback(data.as<JsonVariantConst>(), playback));
+  CHECK_TEXT(playback.link, "");
+}
+
 TEST(playback_parses_a_playing_track) {
   const auto data = json(R"({
     "device": {"id": "abc", "name": "Kitchen", "is_active": true, "is_restricted": false,

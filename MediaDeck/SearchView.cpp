@@ -59,7 +59,7 @@ void scrollSearch(int origin, int distance) {
 
 void itemRow(const SpotifyItem& item, int index, int y, int height, int top) {
   const int middleY = y + height / 2;
-  card(Margin, y, 296, height);
+  card(Margin, y, ContentWidth, height);
   if (const auto cover = pictureFor(artworkFor(item.artUrl), PictureKind::Row)) {
     cover->draw(Margin + 2, middleY - 17, 8);
   } else {
@@ -70,7 +70,7 @@ void itemRow(const SpotifyItem& item, int index, int y, int height, int top) {
   String detail = kind;
   if (*kind && !item.subtitle.isEmpty()) detail += " · ";
   detail += item.subtitle;
-  constexpr int left = Margin + 46, width = 296 - 46 - 12;
+  constexpr int left = Margin + 46, width = ContentWidth - 46 - 12;
   if (detail.isEmpty()) {
     text(item.name, left, middle(Body, middleY), width, Body, White);
   } else {
@@ -78,7 +78,7 @@ void itemRow(const SpotifyItem& item, int index, int y, int height, int top) {
     text(detail, left, middleY + 14, width, Caption, Muted);
   }
   const int from = std::max(top, y);
-  localHit(Margin, from, 296, std::min(H, y + height + 3) - from, Local::SpotifyItem, index, {Margin, y, 296, height, 10});
+  localHit(Margin, from, ContentWidth, std::min(H, y + height + 3) - from, Local::SpotifyItem, index, {Margin, y, ContentWidth, height, 10});
 }
 
 // The field and microphone stay in place while the page below them changes.
@@ -166,7 +166,7 @@ void searchView() {
   if (view->more && footer < H) {
     center(wait ? spotifyNote(view->status) : searchBusy ? "Loading more" : "More results",
            160, middle(Caption, footer + SearchRow / 2), Caption, Ice);
-    localHit(Margin, footer, 296, SearchRow, Local::SearchMore, 0, {Margin, footer, 296, SearchRow - 3, 10});
+    localHit(Margin, footer, ContentWidth, SearchRow, Local::SearchMore, 0, {Margin, footer, ContentWidth, SearchRow - 3, 10});
   }
   clipRows();
   if (view->status == SpotifyStatus::ChooseDevice) {
@@ -215,7 +215,7 @@ void searchAction(Local action, int index) {
       searchVoice = voiceRecord() || voiceStatus() == VoiceStatus::Limited;
     }
   } else if (action == Local::SearchKey) {
-    pressKey(searchKeys, searchDraft, index, 160);
+    pressKey(searchKeys, searchDraft, index, MaxSearchQuery);
   } else if (action == Local::SearchSubmit) {
     searchVoice = false;
     submitSearch(index ? searchText : searchDraft);

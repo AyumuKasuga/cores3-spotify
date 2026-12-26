@@ -21,7 +21,8 @@ constexpr uint32_t White = 0xF7F7FF, Muted = 0xB5BED6, Dim = 0x8492AD;
 constexpr uint32_t Ice = 0xB5C7FF, Gold = 0xFFD394, Green = 0x42DB84, SpotifyGreen = 0x18D763;
 
 // Page geometry shared by every screen.
-constexpr int Margin = 12, HeaderMiddle = 22, HeaderBottom = 44;
+constexpr int Margin = 12, ContentWidth = W - 2 * Margin;
+constexpr int HeaderMiddle = 22, HeaderBottom = 44, ListTop = 48;
 constexpr int ProgressLeft = 62, ProgressWidth = 196, ProgressMiddle = 168;
 constexpr uint32_t VolumeOpenMs = 5000;
 constexpr int SearchTop = 48, SearchRow = 44;
@@ -94,8 +95,8 @@ void clipLast(String& text);
 int textWidth(const String& value, const Font& font);
 // Draws the text cleaned up, and shortened with an ellipsis to fit the width.
 void text(const String& value, int x, int baseline, int width, const Font& font, uint32_t color);
-void center(const String& value, int x, int baseline, const Font& font, uint32_t color, int width = 296);
-void right(const String& value, int x, int baseline, const Font& font, uint32_t color, int width = 296);
+void center(const String& value, int x, int baseline, const Font& font, uint32_t color, int width = ContentWidth);
+void right(const String& value, int x, int baseline, const Font& font, uint32_t color, int width = ContentWidth);
 // Draws up to two lines that end at a baseline.
 void titleLines(const String& title, int baseline, int width);
 void localHit(int x, int y, int w, int h, Local local, int value = 0, Look look = {});
@@ -118,6 +119,8 @@ String waitText(uint32_t ms);
 
 // Players and the main screen (PlayerView.cpp).
 bool connected();
+// Whether Spotify's playback data is recent enough to rely on.
+bool spotifyFresh();
 bool controlOnline(const Player& p);
 bool spotifySource(const Player& p);
 bool friendlyName(const String& name, const String& id);

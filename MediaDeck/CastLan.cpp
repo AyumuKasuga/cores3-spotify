@@ -34,10 +34,6 @@ bool popVar(const uint8_t*& cursor, const uint8_t* end, uint32_t& result) {
   return false;
 }
 
-uint32_t packetSize(const uint8_t* bytes) {
-  return uint32_t(bytes[0]) << 24 | uint32_t(bytes[1]) << 16 | uint32_t(bytes[2]) << 8 | bytes[3];
-}
-
 int number(JsonVariantConst field) {
   if (!field.is<float>()) return -1;
   const float value = field.as<float>();
@@ -206,7 +202,7 @@ void CastLan::receive() {
     if (size <= 0) break;
     incoming.insert(incoming.end(), bytes, bytes + size);
     while (incoming.size() >= 4) {
-      const auto length = packetSize(incoming.data());
+      const auto length = bigEndian(incoming.data());
       if (!length || length > MaxPacket) { close(); return; }
       if (incoming.size() < length + 4) break;
       const uint8_t* read = incoming.data() + 4;

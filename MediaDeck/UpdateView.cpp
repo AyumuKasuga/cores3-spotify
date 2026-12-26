@@ -19,7 +19,7 @@ void updateOpened() {
 
 void updatePanel() {
   const UpdateStatus status = updateStatus();
-  card(Margin, 138, 296, 96);
+  card(Margin, 138, ContentWidth, 96);
   const auto line = [](const String& message, uint32_t color) { text(message, 26, 165, 268, Caption, color); };
   const auto detail = [](const String& message) { text(message, 26, 186, 268, Caption, Dim); };
   switch (status.phase) {

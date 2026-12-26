@@ -13,18 +13,14 @@ extern const uint8_t rootca_crt_bundle_start[] asm("_binary_x509_crt_bundle_star
 extern const uint8_t rootca_crt_bundle_end[] asm("_binary_x509_crt_bundle_end");
 
 namespace {
-class BoundedString : public Stream {
+class BoundedString : public Sink {
  public:
-  BoundedString(String& result, size_t limit) : output(result), limit(limit) {}
-  size_t write(uint8_t byte) override { return write(&byte, 1); }
+  BoundedString(String& output, size_t limit) : output(output), limit(limit) {}
   size_t write(const uint8_t* bytes, size_t size) override {
     if (size > limit - output.length()) return 0;
     return output.concat(reinterpret_cast<const char*>(bytes), size) ? size : 0;
   }
-  int available() override { return 0; }
-  int read() override { return -1; }
-  int peek() override { return -1; }
-  void flush() override {}
+
  private:
   String& output;
   size_t limit;
@@ -51,6 +47,10 @@ bool tlsReady() {
 }
 
 void startTlsMemory() { mbedtls_platform_set_calloc_free(tlsAlloc, heap_caps_free); }
+
+void trustBundle(NetworkClientSecure& tls) {
+  tls.setCACertBundle(rootca_crt_bundle_start, rootca_crt_bundle_end - rootca_crt_bundle_start);
+}
 
 bool localUrl(const String& url, const IPAddress& address) {
   if (!url.startsWith("http://")) return false;
@@ -96,9 +96,7 @@ bool httpText(const String& url, const String& body, const String& action, Strin
 namespace {
 class TlsClient : public NetworkClientSecure {
  public:
-  // stop() clears the TLS context, including this, so call it for every new connection.
-  void trustBundle() { setCACertBundle(rootca_crt_bundle_start, rootca_crt_bundle_end - rootca_crt_bundle_start); }
-  // Also asks the server for its RSA certificate, which is checked just as strictly. The CoreS3 verifies
+  // Asks the server for its RSA certificate, which is checked just as strictly. The CoreS3 verifies
   // RSA in hardware, while the elliptic-curve chain of Spotify's image servers takes it 2 seconds.
   void askForRsa() {
     sslclient->bundle_attach_cb = [](void* config) {
@@ -131,14 +129,9 @@ struct KeptLink {
 KeptLink* spotifyLink = nullptr;  // Only the Spotify task calls httpsText.
 KeptLink* artLink = nullptr;
 
-class Discard : public Stream {
+class Discard : public Sink {
  public:
-  size_t write(uint8_t) override { return 1; }
   size_t write(const uint8_t*, size_t size) override { return size; }
-  int available() override { return 0; }
-  int read() override { return -1; }
-  int peek() override { return -1; }
-  void flush() override {}
 };
 }
 
@@ -160,7 +153,7 @@ int httpsText(const String& url, const char* method, const String& body, const S
   const bool idempotent = strcmp(method, "POST") != 0;
   for (int attempt = 0; attempt < 2; ++attempt) {
     const bool reused = link.tls.connected();
-    if (!reused) link.tls.trustBundle();
+    if (!reused) trustBundle(link.tls);
     if (!link.http.begin(link.tls, url)) {
       link.close();
       return 0;
@@ -230,7 +223,7 @@ bool artRead(const String& url, Stream& sink, size_t maximum) {
   for (int attempt = 0; attempt < 3; ++attempt) {
     const bool reused = link.tls.connected();
     if (!reused) {
-      link.tls.trustBundle();
+      trustBundle(link.tls);
       if (rsa) link.tls.askForRsa();
     }
     if (!link.http.begin(link.tls, url)) break;
@@ -262,7 +255,7 @@ int httpsTranscribe(uint8_t* body, size_t size, const String& contentType, const
                     int& retryAfter) {
   retryAfter = 0;
   NetworkClientSecure tls;
-  tls.setCACertBundle(rootca_crt_bundle_start, rootca_crt_bundle_end - rootca_crt_bundle_start);
+  trustBundle(tls);
   tls.setHandshakeTimeout(5);
   HTTPClient http;
   http.setConnectTimeout(3000);

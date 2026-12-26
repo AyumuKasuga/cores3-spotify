@@ -1,4 +1,5 @@
 #include "Updater.h"
+#include "Lan.h"
 #include "Release.h"
 #include "Spotify.h"
 #include "UpdateKey.h"
@@ -14,9 +15,6 @@
 #include <mbedtls/sha256.h>
 #include <memory>
 #include <vector>
-
-extern const uint8_t rootca_crt_bundle_start[] asm("_binary_x509_crt_bundle_start");
-extern const uint8_t rootca_crt_bundle_end[] asm("_binary_x509_crt_bundle_end");
 
 // Keep each new build on probation until it proves itself (see updateKeepHealthy). If it restarts
 // before then, the bootloader returns to the previous build.
@@ -52,8 +50,7 @@ void fail(const char* message) {
   });
 }
 
-// One HTTP GET. The TLS client gets the certificate bundle again for every connection, because
-// stopping it clears the bundle.
+// One HTTP GET.
 struct Request {
   NetworkClientSecure tls;
   NetworkClient tcp;
@@ -67,7 +64,7 @@ int get(std::unique_ptr<Request>& request, String url, const char* accept = null
     request.reset(new Request);
     NetworkClient* client = &request->tcp;
     if (url.startsWith("https://")) {
-      request->tls.setCACertBundle(rootca_crt_bundle_start, rootca_crt_bundle_end - rootca_crt_bundle_start);
+      trustBundle(request->tls);
       request->tls.setHandshakeTimeout(10);
       client = &request->tls;
     } else if (!localRelease || !url.startsWith("http://")) {

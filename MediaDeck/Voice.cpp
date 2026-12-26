@@ -1,6 +1,7 @@
 #include "Voice.h"
 #include "Countdown.h"
 #include "Lan.h"
+#include "Spotify.h"
 
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
@@ -142,7 +143,7 @@ VoiceStatus runVoice() {
   auto text = std::make_unique<String>(data["text"] | "");
   text->trim();
   if (text->isEmpty()) return VoiceStatus::NoSpeech;
-  if (text->length() > 160) return VoiceStatus::Error;
+  if (text->length() > MaxSearchQuery) return VoiceStatus::Error;
   String* ptr = text.get();
   if (xQueueSend(transcripts, &ptr, 0) == pdPASS) text.release();
   return VoiceStatus::Idle;

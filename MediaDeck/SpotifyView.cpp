@@ -5,7 +5,7 @@
 
 namespace ui {
 namespace {
-constexpr int ListTop = 48, ListPitch = 40, ListHeight = 37;
+constexpr int ListPitch = 40, ListHeight = 37;
 
 Icon deviceIcon(String type) {
   type.toLowerCase();
@@ -20,20 +20,21 @@ void spotifyDevices(const SpotifyFrame& view) {
     notice(Icon::SpeakerBox, "No Spotify devices", "Open Spotify on the device you want to use");
     return;
   }
-  for (int row = 0; row < 4 && size_t(view.offset + row) < view.devices.size(); ++row) {
+  for (int row = 0; row < SpotifyPageSize && size_t(view.offset + row) < view.devices.size(); ++row) {
     const int index = view.offset + row;
     const auto& device = view.devices[index];
     const int y = ListTop + row * ListPitch;
     const bool selected = device.id == view.selectedDevice;
     const bool marked = device.active || selected;
-    card(Margin, y, 296, ListHeight, marked ? Button : Panel);
+    card(Margin, y, ContentWidth, ListHeight, marked ? Button : Panel);
     icon(deviceIcon(device.type), 31, y + 18, marked ? Green : Muted);
     text(friendlyName(device.name, device.id) ? device.name : "Spotify device", 52, y + 17, 220, Body, White);
     text(device.active ? "Active" : selected ? "Default output" : device.type, 52, y + 32, 220, Caption, marked ? Green : Muted);
     if (marked) icon(Icon::Check, 288, y + 18, Green);
-    localHit(Margin, y, 296, ListPitch, Local::SpotifyDevice, index, {Margin, y, 296, ListHeight, 10});
+    localHit(Margin, y, ContentWidth, ListPitch, Local::SpotifyDevice, index,
+             {Margin, y, ContentWidth, ListHeight, 10});
   }
-  pager(view.offset > 0, view.more, Local::SpotifyPage, 4);
+  pager(view.offset > 0, view.more, Local::SpotifyPage, SpotifyPageSize);
 }
 
 const char* nextStep(SpotifyStatus status) {
@@ -109,8 +110,10 @@ void spotifyView(const Player* renderer) {
   }
   if (spotifyTab != SpotifyPage::NowPlaying) {
     if (view.items.empty()) center("Nothing here yet", 160, middle(Body, 124), Body, Muted);
-    for (size_t i = 0; i < view.items.size() && i < 4; ++i) itemRow(view.items[i], i, ListTop + i * ListPitch, ListHeight);
-    pager(view.offset > 0, view.more, Local::SpotifyPage, 4);
+    for (int i = 0; i < SpotifyPageSize && size_t(i) < view.items.size(); ++i) {
+      itemRow(view.items[i], i, ListTop + i * ListPitch, ListHeight);
+    }
+    pager(view.offset > 0, view.more, Local::SpotifyPage, SpotifyPageSize);
     if (view.status == SpotifyStatus::ChooseDevice) {
       button(98, 209, 124, 28, "Choose a device", Panel, Gold, Local::SpotifyTab, int(SpotifyPage::Devices));
     }
@@ -129,7 +132,7 @@ void spotifyView(const Player* renderer) {
     shape(Margin, coverY, coverSize, coverSize, 8, Panel);
     icon(Icon::Note, Margin + coverSize / 2, coverY + coverSize / 2, Line);
   }
-  if (view.spotifyLink.startsWith("https://open.spotify.com/")) {
+  if (!view.spotifyLink.isEmpty()) {
     circle(Margin + coverSize - 17, coverY + coverSize - 17, 13, Base, 208);
     icon(Icon::Code, Margin + coverSize - 17, coverY + coverSize - 17, White);
     localHit(0, HeaderBottom, Margin + coverSize + 6, 108, Local::SpotifyLink, 0, {Margin, coverY, coverSize, coverSize, 8});

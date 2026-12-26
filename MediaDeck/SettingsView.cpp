@@ -14,7 +14,7 @@ namespace {
 constexpr int MinimumBrightness = 5, DefaultBrightness = 57, MaximumBrightness = 100;
 constexpr int BrightnessLeft = 60, BrightnessRight = 260, BrightnessY = 134;
 constexpr int BrightnessHitTop = 108, BrightnessHitBottom = 160;
-constexpr int ListTop = 48, ScanRows = 4;
+constexpr int ScanRows = 4;
 constexpr uint32_t ConfirmMs = 4000;
 constexpr uint16_t StandbyMinutes[] = {15, 30, 60, 120, 0};
 constexpr const char* StandbyNames[] = {"15 minutes", "30 minutes", "1 hour", "2 hours", "Never"};
@@ -86,10 +86,10 @@ void smallButton(int x, int y, int width, const char* name, Local action, int in
 
 // A choice in a list, with a check mark on the current one.
 void choice(int y, int height, const char* name, bool active, Local action, int index) {
-  card(Margin, y, 296, height, active ? Button : Panel);
+  card(Margin, y, ContentWidth, height, active ? Button : Panel);
   text(name, Margin + 14, middle(Body, y + height / 2), 220, Body, White);
   if (active) icon(Icon::Check, 288, y + height / 2, Ice);
-  localHit(Margin, y, 296, height + 3, action, index, {Margin, y, 296, height, 10});
+  localHit(Margin, y, ContentWidth, height + 3, action, index, {Margin, y, ContentWidth, height, 10});
 }
 
 String standbyName() {
@@ -139,7 +139,7 @@ void homePage() {
 
 void brightnessPage() {
   header("Brightness");
-  card(Margin, ListTop, 296, 124);
+  card(Margin, ListTop, ContentWidth, 124);
   center(String(brightness) + "%", 160, 94, Title, White);
   icon(Icon::SunSmall, 36, BrightnessY, Muted);
   icon(Icon::Sun, 285, BrightnessY, Muted);
@@ -169,7 +169,7 @@ void wifiPage() {
   for (size_t i = 0; i < wifi.saved.size() && i < MaxWifiNetworks; ++i) {
     const int y = ListTop + int(i) * pitch;
     const bool current = wifi.saved[i] == wifi.ssid;
-    card(Margin, y, 296, height, Panel);
+    card(Margin, y, ContentWidth, height, Panel);
     if (current) {
       signalBars(24, y + 24, wifiRssi());
       text(wifi.saved[i], 48, y + 16, 170, Body, White);
@@ -197,12 +197,12 @@ void scanPage() {
     const auto& network = wifi.scan[scanOffset + row];
     const int y = ListTop + row * pitch;
     const bool saved = std::find(wifi.saved.begin(), wifi.saved.end(), network.ssid) != wifi.saved.end();
-    card(Margin, y, 296, height);
+    card(Margin, y, ContentWidth, height);
     text(network.ssid, 24, saved ? y + 17 : middle(Body, y + height / 2), 215, Body, White);
     if (saved) text(network.ssid == wifi.ssid ? "Connected" : "Saved", 24, y + 32, 120, Caption, Green);
     if (network.secure) icon(Icon::Lock, 262, y + height / 2, Muted);
     signalBars(280, y + 26, network.rssi);
-    localHit(Margin, y, 296, pitch, Local::WifiPick, scanOffset + row, {Margin, y, 296, height, 10});
+    localHit(Margin, y, ContentWidth, pitch, Local::WifiPick, scanOffset + row, {Margin, y, ContentWidth, height, 10});
   }
   pager(scanOffset > 0, scanOffset + ScanRows < int(wifi.scan.size()), Local::WifiPage, ScanRows);
   if (wifi.scanning) center("Scanning", 160, middle(Caption, 223), Caption, Muted);
@@ -240,7 +240,7 @@ void soundsPage() {
 
 void accountsPage() {
   header("Accounts");
-  card(Margin, ListTop, 296, 100);
+  card(Margin, ListTop, ContentWidth, 100);
   text("Spotify", 26, 72, 160, Body, White);
   text(account.linked ? "Linked" : "Link it from a computer over USB", 26, 90, 270, Caption, account.linked ? Green : Muted);
   if (account.linked) smallButton(204, 60, 92, "Unlink", Local::SpotifyUnlink, 0);
@@ -250,7 +250,7 @@ void accountsPage() {
   text(output ? account.output : String("Choose one on the Devices page"), 26, 137, output ? 170 : 270, Caption, Muted);
   if (output) smallButton(204, 111, 92, "Clear", Local::SpotifyClearOutput, 0);
 
-  card(Margin, 154, 296, 58);
+  card(Margin, 154, ContentWidth, 58);
   text("Voice search", 26, 178, 160, Body, White);
   text(voiceKey ? "Groq key saved" : "Add a Groq key from a computer over USB", 26, 196, voiceKey ? 170 : 270, Caption,
        voiceKey ? Green : Muted);
@@ -259,7 +259,7 @@ void accountsPage() {
 
 void softwarePage() {
   header("Software");
-  card(Margin, ListTop, 296, 84);
+  card(Margin, ListTop, ContentWidth, 84);
   const WifiState wifi = wifiState();
   const String rows[][2] = {
       {"Version", MEDIADECK_VERSION},

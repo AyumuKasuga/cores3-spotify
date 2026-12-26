@@ -6,6 +6,8 @@
 #include "Deck.h"
 #include "Markup.h"
 
+class NetworkClientSecure;
+
 // A sleeping receiver can take several seconds to resume after a single Play.
 constexpr uint32_t PlayConfirmationMs = 4000;
 
@@ -17,6 +19,22 @@ struct Service {
   uint16_t port = 0;
   String name, location;
 };
+
+// Receives a download. Subclasses decide where the bytes go.
+class Sink : public Stream {
+ public:
+  size_t write(uint8_t byte) override { return write(&byte, 1); }
+  size_t write(const uint8_t* bytes, size_t size) override = 0;
+  int available() override { return 0; }
+  int read() override { return -1; }
+  int peek() override { return -1; }
+  void flush() override {}
+};
+
+// A big-endian number, as image files and Cast packets store them.
+inline uint32_t bigEndian(const uint8_t* bytes) {
+  return uint32_t(bytes[0]) << 24 | uint32_t(bytes[1]) << 16 | uint32_t(bytes[2]) << 8 | bytes[3];
+}
 
 struct Media {
   Player player;
@@ -30,6 +48,9 @@ void startTlsMemory();
 // False while certificates can't be checked because the clock isn't set. The bundled library doesn't
 // check their dates, so HTTPS works before network time arrives, or without it.
 bool tlsReady();
+// Checks servers against the built-in certificate bundle. Closing a connection clears this, so call it
+// for every new one.
+void trustBundle(NetworkClientSecure& tls);
 bool localUrl(const String& url, const IPAddress& address);
 bool httpRead(const String& url, const String& body, const String& action, Stream& sink,
               size_t maximum, int timeout);

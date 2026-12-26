@@ -23,10 +23,9 @@ QueueHandle_t requests;
 SemaphoreHandle_t cacheLock;
 std::atomic<bool> arrived{false};
 
-class ArtBuffer : public Stream {
+class ArtBuffer : public Sink {
  public:
   explicit ArtBuffer(Artwork& output) : image(output) {}
-  size_t write(uint8_t byte) override { return write(&byte, 1); }
   size_t write(const uint8_t* bytes, size_t count) override {
     if (count > MaxArt - image.size) return 0;
     if (image.size + count > capacity) {
@@ -41,24 +40,17 @@ class ArtBuffer : public Stream {
     image.size += count;
     return count;
   }
-  int available() override { return 0; }
-  int read() override { return -1; }
-  int peek() override { return -1; }
-  void flush() override {}
+
  private:
   Artwork& image;
   size_t capacity = 0;
 };
 
-uint32_t integer(const uint8_t* bytes) {
-  return uint32_t(bytes[0]) << 24 | uint32_t(bytes[1]) << 16 | uint32_t(bytes[2]) << 8 | bytes[3];
-}
-
 bool geometry(Artwork& image) {
   const uint8_t* data = image.bytes;
   const size_t size = image.size;
-  if (size >= 24 && integer(data) == 0x89504e47 && integer(data + 12) == 0x49484452) {
-    const auto width = integer(data + 16), height = integer(data + 20);
+  if (size >= 24 && bigEndian(data) == 0x89504e47 && bigEndian(data + 12) == 0x49484452) {
+    const auto width = bigEndian(data + 16), height = bigEndian(data + 20);
     if (!width || !height || width > 2048 || height > 2048) return false;
     image.width = width;
     image.height = height;
@@ -82,6 +74,7 @@ bool geometry(Artwork& image) {
   }
   return false;
 }
+
 std::shared_ptr<Artwork> downloadArtwork(const String& url) {
   auto image = std::make_shared<Artwork>();
   ArtBuffer buffer(*image);

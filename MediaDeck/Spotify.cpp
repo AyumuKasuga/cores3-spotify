@@ -11,7 +11,6 @@
 #include <atomic>
 
 namespace {
-constexpr int ItemsPerPage = 4;
 constexpr int SearchLimit = 96;
 constexpr char Api[] = "https://api.spotify.com/v1";
 constexpr char TokenUrl[] = "https://accounts.spotify.com/api/token";
@@ -321,9 +320,9 @@ bool Spotify::discoverDevices() {
   outputs.store(view.devices.empty() ? SpotifyOutputs::Empty : SpotifyOutputs::Available);
   nextDevices.start(millis(), 12000);
   if (view.page == SpotifyPage::Devices) {
-    const int lastPage = view.devices.empty() ? 0 : (int(view.devices.size()) - 1) / ItemsPerPage * ItemsPerPage;
+    const int lastPage = view.devices.empty() ? 0 : (int(view.devices.size()) - 1) / SpotifyPageSize * SpotifyPageSize;
     view.offset = std::clamp(view.offset, 0, lastPage);
-    view.more = view.offset + ItemsPerPage < int(view.devices.size());
+    view.more = view.offset + SpotifyPageSize < int(view.devices.size());
   }
   view.status = SpotifyStatus::Ready;
   return true;
@@ -408,7 +407,7 @@ void Spotify::library() {
   JsonDocument data;
   const bool playlists = view.page == SpotifyPage::Playlists;
   const String path = String(playlists ? "/me/playlists" : "/me/tracks") +
-                      "?limit=" + String(ItemsPerPage) + "&offset=" + String(view.offset);
+                      "?limit=" + String(SpotifyPageSize) + "&offset=" + String(view.offset);
   if (api("GET", path, "", data) != 200) return;
   view.items.clear();
   view.more = parseLibrary(data.as<JsonVariantConst>(), playlists, view.items);
@@ -419,7 +418,7 @@ void Spotify::search(bool more) {
   if (view.page != SpotifyPage::Search || query.isEmpty() || (more && !view.more)) return;
   view.searching = true;
   publish(view);
-  const String parameters = "/search?q=" + spotifyEncode(query) + "&limit=" + String(ItemsPerPage) +
+  const String parameters = "/search?q=" + spotifyEncode(query) + "&limit=" + String(SpotifyPageSize) +
                             "&offset=" + String(view.offset);
   // Search rejects market=from_token without the user-read-private scope, which linking doesn't request.
   JsonDocument data;
@@ -429,7 +428,7 @@ void Spotify::search(bool more) {
 #endif
   if (status == 200) {
     view.more = parseSearch(data.as<JsonVariantConst>(), searchWords(query), view.items, SearchLimit);
-    view.offset += ItemsPerPage;
+    view.offset += SpotifyPageSize;
     view.status = SpotifyStatus::Ready;
   } else if (view.status == SpotifyStatus::Ready) {
     view.status = SpotifyStatus::Offline;
@@ -705,7 +704,7 @@ bool spotifyPlayItem(const String& uri) {
   return enqueue({RequestKind::PlayItem, SpotifyPage::NowPlaying, 0, Play, uri});
 }
 bool spotifySearch(const String& query) {
-  return !query.isEmpty() && query.length() <= 160 &&
+  return !query.isEmpty() && query.length() <= MaxSearchQuery &&
          enqueue({RequestKind::Search, SpotifyPage::Search, 0, Play, query});
 }
 bool spotifyMoreSearch() { return enqueue({RequestKind::MoreSearch, SpotifyPage::Search, 0, Play, ""}); }

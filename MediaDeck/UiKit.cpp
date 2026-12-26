@@ -163,7 +163,7 @@ void notice(Icon shape, const String& heading, const String& detail) {
 }
 
 void statusPill(const String& message, uint32_t color) {
-  const int width = std::min(296, textWidth(message, Caption) + 20);
+  const int width = std::min(ContentWidth, textWidth(message, Caption) + 20);
   shape(Margin, 45, width, 22, 11, Base, 184);
   text(message, Margin + 10, middle(Caption, 56), width - 20, Caption, color);
 }
