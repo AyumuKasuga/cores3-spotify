@@ -76,7 +76,11 @@ void pressKey(Keyboard& board, String& text, int code, unsigned maximum);
 const lgfx::IFont* label();
 const lgfx::IFont* headline();
 void clipLast(String& text);
-void text(String value, int x, int y, int width, const lgfx::IFont* font, uint32_t color);
+// Measures text as text() draws it, so prefer this to canvas.textWidth().
+int textWidth(const String& value, const lgfx::IFont* font);
+// The text as text() shows it: cleaned up and shortened with "..." to fit the width.
+String fitText(const String& value, int width, const lgfx::IFont* font);
+void text(const String& value, int x, int y, int width, const lgfx::IFont* font, uint32_t color);
 int titleLines(const String& title);
 void center(const String& value, int x, int y, const lgfx::IFont* font, uint32_t color);
 void right(const String& value, int x, int y, const lgfx::IFont* font, uint32_t color);

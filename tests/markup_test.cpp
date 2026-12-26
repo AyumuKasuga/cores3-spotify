@@ -63,3 +63,50 @@ TEST(upnp_state_source_and_actions) {
   CHECK(!hasAction("Play,PauseAll", "Pause"));
   CHECK(!hasAction("", "Play"));
 }
+
+TEST(codepoints_decode_and_skip_invalid_bytes) {
+  const String text = "aЖ夜🌴\xff";
+  unsigned at = 0;
+  CHECK(nextCodepoint(text, at) == 'a');
+  CHECK(nextCodepoint(text, at) == 0x416);
+  CHECK(nextCodepoint(text, at) == 0x591C);
+  CHECK(nextCodepoint(text, at) == 0x1F334);
+  CHECK(nextCodepoint(text, at) == 0xFFFD);
+  CHECK(at == text.length());
+  at = 0;
+  CHECK(nextCodepoint("\xe5\xa4", at) == 0xFFFD);
+  CHECK(at == 1);
+}
+
+TEST(display_text_keeps_scripts_and_drops_emoji) {
+  CHECK_TEXT(displayText("Plain (ASCII)"), "Plain (ASCII)");
+  CHECK_TEXT(displayText("Группа крови"), "Группа крови");
+  CHECK_TEXT(displayText("夜に駆ける"), "夜に駆ける");
+  CHECK_TEXT(displayText("Chill 🌴"), "Chill");
+  CHECK_TEXT(displayText("Love ❤️ Song"), "Love ❤ Song");
+  CHECK_TEXT(displayText("a\u00a0b\u200bc"), "a bc");
+}
+
+TEST(display_text_joins_voiced_kana) {
+  CHECK_TEXT(displayText("か\u3099き\u3099ち\u3099つ\u3099て\u3099と\u3099"), "がぎぢづでど");
+  CHECK_TEXT(displayText("は\u3099は\u309Aホ\u3099ホ\u309Aウ\u3099"), "ばぱボポヴ");
+  CHECK_TEXT(displayText("な\u3099"), "な");
+}
+
+TEST(display_text_joins_cyrillic_marks_and_never_ends_up_blank) {
+  CHECK_TEXT(displayText("Чаи\u0306ка, е\u0308лка, Украі\u0308на"), "Чайка, ёлка, Україна");
+  CHECK_TEXT(displayText("Cafe\u0301"), "Cafe");
+  CHECK_TEXT(displayText("🔥🔥"), "□");
+}
+
+TEST(lines_break_at_spaces_or_between_asian_characters) {
+  CHECK(lineBreak("one two", 7) == 7);
+  CHECK(lineBreak("one two", 5) == 3);
+  CHECK(lineBreak("one two", 3) == 3);
+  CHECK(lineBreak("single", 4) == 4);
+  CHECK(lineBreak("Группа крови", 17) == 12);
+  CHECK(lineBreak("夜に駆ける", 9) == 9);
+  CHECK(lineBreak("夜 に駆ける", 10) == 10);
+  CHECK(lineBreak("スター", 6) == 3);
+  CHECK(lineBreak("봄날 노래", 10) == 6);
+}

@@ -46,8 +46,7 @@ void spotifyNotice(const SpotifyFrame& view) {
   String note = spotifyNote(view.status);
   const int32_t wait = view.retryAt ? int32_t(view.retryAt - millis()) : 0;
   if (wait > 0) note += " " + timeText((wait + 999) / 1000);
-  canvas.setFont(&fonts::DejaVu12);
-  const int width = std::min(279, int(canvas.textWidth(note)) + 14);
+  const int width = std::min(279, int(textWidth(note, &fonts::DejaVu12)) + 14);
   glass(11, 39, width, 26, 8);
   text(note, 18, 44, 265, &fonts::DejaVu12, Gold);
 }
@@ -77,12 +76,7 @@ void drawSwipe(int offset) {
   stage.setTextColor(Ice);
   stage.setTextDatum(middle_center);
   if (strip > 40) {
-    String name = devices[next]->name;
-    if (int(stage.textWidth(name)) > strip - 16) {
-      while (name.length() > 1 && int(stage.textWidth(name + "...")) > strip - 16) clipLast(name);
-      name += "...";
-    }
-    stage.drawString(name, left + strip / 2, H / 2 - 12);
+    stage.drawString(fitText(devices[next]->name, strip - 16, label()), left + strip / 2, H / 2 - 12);
     const int cx = left + strip / 2, cy = H / 2 + 14, d = offset < 0 ? 1 : -1;
     stage.drawWideLine(cx - 3 * d, cy - 6, cx + 3 * d, cy, 1.2f, Ice);
     stage.drawWideLine(cx + 3 * d, cy, cx - 3 * d, cy + 6, 1.2f, Ice);

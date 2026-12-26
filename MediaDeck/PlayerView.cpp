@@ -238,8 +238,7 @@ void full(const Player& p, const Player& playback, const Player* volumePanel) {
   }
   if (!source.isEmpty()) {
     const int width = volumePanel ? 96 : 279;
-    canvas.setFont(&fonts::DejaVu12);
-    if (art) glass(11, 39, std::min(width, int(canvas.textWidth(source))) + 14, 26, 8);
+    if (art) glass(11, 39, std::min(width, int(textWidth(source, &fonts::DejaVu12))) + 14, 26, 8);
     text(source, 18, 44, width, &fonts::DejaVu12, White);
   }
   const int detailY = titleLines(title);

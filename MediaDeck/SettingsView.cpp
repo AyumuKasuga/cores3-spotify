@@ -125,8 +125,7 @@ void homePage() {
     const int y = ListTop + i * ListPitch;
     canvas.fillSmoothRoundRect(12, y, 296, 33, 9, Panel);
     text(rows[i][0], 24, y + 7, 140, label(), White);
-    canvas.setFont(&fonts::DejaVu12);
-    const int width = std::min(130, int(canvas.textWidth(rows[i][1])));
+    const int width = std::min(130, int(textWidth(rows[i][1], &fonts::DejaVu12)));
     text(rows[i][1], 288 - width, y + 10, 130, &fonts::DejaVu12, Muted);
     chevron(294, y + 16);
     localHit(12, y, 296, ListPitch, Local::SettingsPage, int(targets[i]));

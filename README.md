@@ -58,7 +58,7 @@ Cast and DLNA speakers appear within a few seconds. Unplug the computer whenever
 
 One receiver fills the 320 × 240 display, with a playing receiver selected by default. When more than one receiver is available, swipe left or right, or use the arrows in the top bar to switch. While you drag, the page follows your finger and shows the next receiver's name and dots for your position; let go early to stay put. A manual selection stays visible while the receiver is available.
 
-Artwork fills the display behind a dark gradient. The large title can wrap onto two lines. Elapsed time and time remaining appear when the receiver supplies reliable timing. The progress bar is touch-seekable when the receiver also supports seeking. Each player exposes the play, pause, and track skip controls available for its current source. When you tap **Play**, the display responds immediately and gives a waking Cast or UPnP speaker about four seconds to confirm playback. A tapped **Next** or **Previous** button shows three dots while the command is pending. A heart appears for Google Cast apps that advertise a Like action.
+Artwork fills the display behind a dark gradient. The large title can wrap onto two lines. Titles, artists, and device names can use Latin, Cyrillic, Greek, Japanese, Chinese, and Korean characters. Emoji are left out, and characters from other scripts, such as Arabic or Thai, show as boxes. Elapsed time and time remaining appear when the receiver supplies reliable timing. The progress bar is touch-seekable when the receiver also supports seeking. Each player exposes the play, pause, and track skip controls available for its current source. When you tap **Play**, the display responds immediately and gives a waking Cast or UPnP speaker about four seconds to confirm playback. A tapped **Next** or **Previous** button shows three dots while the command is pending. A heart appears for Google Cast apps that advertise a Like action.
 
 The top bar shows Wi-Fi signal bars on the left, like a phone's signal indicator, followed by the receiver name. On the right are the receiver switcher, the Spotify logo, a speaker button, and the gear. Tap the Spotify logo to open Spotify. When the receiver supports volume or mute, tap the speaker button to show mute, **−**, the level, and **+**. Volume steps are 5 percentage points. The controls hide again 5 seconds after the last volume tap.
 
@@ -152,7 +152,10 @@ Both builds answer `HELLO`, `STATUS`, and `STATE` over USB at 115200 baud. `STAT
 
 To test an update without publishing a release, serve a folder with a signed `media-deck.bin` and `media-deck.bin.sig` over HTTP on your network and send `UPDATEFROM http://your-computer:8000/folder` to a diagnostics build. **Settings > Software** then offers that build. The signature check still applies.
 
-The display uses antialiased Atkinson Hyperlegible glyphs and smooth control outlines. See the [font license](MediaDeck/fonts/OFL.txt).
+The display uses antialiased Atkinson Hyperlegible glyphs and smooth control outlines. Other characters come from two generated files:
+
+- `MediaDeck/ExtraFonts.h`: Cyrillic and Central European Latin from PT Sans, and Greek from Fira Code. Regenerate it on a Mac that has both fonts with `swift scripts/generate-smooth-fonts.swift extra MediaDeck/ExtraFonts.h`.
+- `MediaDeck/WideFonts.h`: Japanese, Chinese, and Korean bitmaps from the /efont/ set in M5GFX. Regenerate it with `python3 scripts/generate-wide-fonts.py`.
 
 ## Spotify on the CoreS3
 
@@ -190,4 +193,4 @@ See [AGENTS.md](AGENTS.md) for the code map, hardware checks, and milestone comm
 
 ## License
 
-Media Deck is released under the [MIT License](LICENSE). The fonts embedded in `MediaDeck/DeckFonts.h` are covered by the [SIL Open Font License](MediaDeck/fonts/OFL.txt), and the Arduino libraries you install keep their own licenses.
+Media Deck is released under the [MIT License](LICENSE). The embedded fonts keep their own licenses: [Atkinson Hyperlegible](MediaDeck/fonts/OFL.txt), [Fira Code](MediaDeck/fonts/FIRACODE.txt), [PT Sans](MediaDeck/fonts/PARATYPE.txt), and [/efont/](MediaDeck/fonts/EFONT.txt). The Arduino libraries you install keep theirs.

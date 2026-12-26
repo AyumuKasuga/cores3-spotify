@@ -141,8 +141,7 @@ void showToast(const String& message, uint32_t color, uint32_t duration) {
 
 bool drawToast(int y) {
   if (toast.text.isEmpty() || int32_t(toast.until - millis()) <= 0) return false;
-  canvas.setFont(&fonts::DejaVu12);
-  const int width = std::min(300, int(canvas.textWidth(toast.text)) + 28);
+  const int width = std::min(300, int(textWidth(toast.text, &fonts::DejaVu12)) + 28);
   canvas.fillSmoothRoundRect(160 - width / 2, y, width, 25, 8, Button);
   center(toast.text, 160, y + 6, &fonts::DejaVu12, toast.color);
   return true;

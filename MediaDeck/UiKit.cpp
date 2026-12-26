@@ -1,5 +1,8 @@
 #include "Ui.h"
 #include "DeckFonts.h"
+#include "ExtraFonts.h"
+#include "Markup.h"
+#include "WideFonts.h"
 
 #include <algorithm>
 #include <cmath>
@@ -14,13 +17,38 @@ lgfx::PointerWrapper titleData(DeckTitle, sizeof(DeckTitle)), labelData(DeckLabe
 lgfx::PointerWrapper compactTitleData(DeckCompactTitle, sizeof(DeckCompactTitle));
 lgfx::VLWfont titleFont, compactTitleFont, labelFont;
 
+template <size_t N>
+constexpr WideText::Smooth extras(const SmoothGlyph (&glyphs)[N], const uint8_t* mask) { return {glyphs, N, mask}; }
+constexpr WideText::Bitmaps titleBitmaps{WideTitleCodes, std::size(WideTitleCodes), WideTitleBits, 24};
+constexpr WideText::Bitmaps labelBitmaps{WideLabelCodes, std::size(WideLabelCodes), WideLabelBits, 16};
+const WideText wideTitle(&titleFont, &titleFont, extras(ExtraTitleGlyphs, ExtraTitleMask), titleBitmaps, {24, 2});
+const WideText wideCompactTitle(&compactTitleFont, &compactTitleFont,
+                                extras(ExtraCompactTitleGlyphs, ExtraCompactTitleMask), titleBitmaps, {24, 2});
+const WideText wideLabel(&labelFont, &labelFont, extras(ExtraLabelGlyphs, ExtraLabelMask), labelBitmaps, {16, 2});
+const WideText wideSmall(&fonts::DejaVu12, nullptr, extras(ExtraSmallGlyphs, ExtraSmallMask), labelBitmaps, {16, 3});
+const WideText wideTiny(&fonts::DejaVu9, nullptr, extras(ExtraTinyGlyphs, ExtraTinyMask), titleBitmaps, {12, 3},
+                        labelBitmaps);
+
+// The DejaVu fonts hold only ASCII, so other text uses a similar font with more characters. Titles
+// with a character that only the label size has use that size throughout.
+const lgfx::IFont* fontFor(const String& value, const lgfx::IFont* font) {
+  if (isAscii(value)) return font;
+  if (font == &fonts::DejaVu12) return &wideSmall;
+  if (font == &fonts::DejaVu9) return &wideTiny;
+  if (font == &wideTitle || font == &wideCompactTitle) {
+    const auto title = static_cast<const WideText*>(font);
+    for (unsigned at = 0; at < value.length();) {
+      const uint32_t code = nextCodepoint(value, at);
+      if (!title->has(code) && wideLabel.has(code)) return &wideLabel;
+    }
+  }
+  return font;
+}
+
 String firstLine(const String& title, int width) {
   String line = title;
   while (line.length() && canvas.textWidth(line) > width) clipLast(line);
-  if (line.length() < title.length() && title[line.length()] != ' ') {
-    const int space = line.lastIndexOf(' ');
-    if (space > 0) line.remove(space);
-  }
+  line.remove(lineBreak(title, line.length()));
   return line;
 }
 }  // namespace
@@ -40,8 +68,8 @@ void loadUi() {
   hits.reserve(24);
 }
 
-const lgfx::IFont* label() { return smooth ? static_cast<const lgfx::IFont*>(&labelFont) : &fonts::DejaVu12; }
-const lgfx::IFont* headline() { return smooth ? static_cast<const lgfx::IFont*>(&titleFont) : &fonts::DejaVu24; }
+const lgfx::IFont* label() { return smooth ? static_cast<const lgfx::IFont*>(&wideLabel) : &fonts::DejaVu12; }
+const lgfx::IFont* headline() { return smooth ? static_cast<const lgfx::IFont*>(&wideTitle) : &fonts::DejaVu24; }
 
 void clipLast(String& text) {
   unsigned last = text.length();
@@ -50,19 +78,30 @@ void clipLast(String& text) {
   text.remove(last);
 }
 
-void text(String value, int x, int y, int width, const lgfx::IFont* font, uint32_t color) {
-  canvas.setFont(font);
-  canvas.setTextColor(color);
-  if (canvas.textWidth(value) > width) {
-    while (value.length() && canvas.textWidth(value + "...") > width) clipLast(value);
-    value += "...";
-  }
-  canvas.drawString(value, x, y);
+int textWidth(const String& value, const lgfx::IFont* font) {
+  const String shown = displayText(value);
+  return canvas.textWidth(shown, fontFor(shown, font));
 }
 
-int titleLines(const String& title) {
+String fitText(const String& value, int width, const lgfx::IFont* font) {
+  String shown = displayText(value);
+  font = fontFor(shown, font);
+  if (canvas.textWidth(shown, font) <= width) return shown;
+  while (shown.length() && canvas.textWidth(shown + "...", font) > width) clipLast(shown);
+  return shown + "...";
+}
+
+void text(const String& value, int x, int y, int width, const lgfx::IFont* font, uint32_t color) {
+  const String shown = fitText(value, width, font);
+  canvas.setFont(fontFor(displayText(value), font));
+  canvas.setTextColor(color);
+  canvas.drawString(shown, x, y);
+}
+
+int titleLines(const String& value) {
   constexpr int width = 289;
-  const lgfx::IFont* font = headline();
+  const String title = displayText(value);
+  const lgfx::IFont* font = fontFor(title, headline());
   canvas.setFont(font);
   if (canvas.textWidth(title) <= width) {
     text(title, 15, 92, width, font, White);
@@ -72,8 +111,8 @@ int titleLines(const String& title) {
   String first = firstLine(title, width);
   String rest = title.substring(first.length());
   rest.trim();
-  if (smooth && canvas.textWidth(rest) > width) {
-    font = &compactTitleFont;
+  if (font == &wideTitle && canvas.textWidth(rest) > width) {
+    font = &wideCompactTitle;
     canvas.setFont(font);
     first = firstLine(title, width);
     rest = title.substring(first.length());
@@ -85,13 +124,11 @@ int titleLines(const String& title) {
 }
 
 void center(const String& value, int x, int y, const lgfx::IFont* font, uint32_t color) {
-  canvas.setFont(font);
-  text(value, x - canvas.textWidth(value) / 2, y, 300, font, color);
+  text(value, x - textWidth(value, font) / 2, y, 300, font, color);
 }
 
 void right(const String& value, int x, int y, const lgfx::IFont* font, uint32_t color) {
-  canvas.setFont(font);
-  text(value, x - canvas.textWidth(value), y, 300, font, color);
+  text(value, x - textWidth(value, font), y, 300, font, color);
 }
 
 void stroke(int x1, int y1, int x2, int y2, uint32_t color, float r) {
