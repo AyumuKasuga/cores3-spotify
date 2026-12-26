@@ -545,11 +545,9 @@ extern void sendDisplayState();
 #ifdef MEDIADECK_DIAGNOSTICS
 extern void sendDisplayFrame();
 extern void simulateDisplayTap(int x, int y);
-extern void simulateDisplaySwipe(int startX, int endX);
-extern void simulateDisplayHold(int offset);
+extern void simulateDisplayTouch(bool down, int x, int y);
 extern void simulateDisplayDemo(int count);
 extern void simulateDisplayChime(int chime);
-extern void simulateDisplayDrag(int startY, int endY);
 #endif
 
 void pollSerial() {
@@ -570,9 +568,11 @@ void pollSerial() {
       else if (serialLine.startsWith("TAP ")) {
         int x, y;
         if (sscanf(serialLine.c_str(), "TAP %d %d", &x, &y) == 2) simulateDisplayTap(x, y);
-      } else if (serialLine.startsWith("SWIPE ")) {
-        int start, end;
-        if (sscanf(serialLine.c_str(), "SWIPE %d %d", &start, &end) == 2) simulateDisplaySwipe(start, end);
+      } else if (serialLine == "TOUCH UP") {
+        simulateDisplayTouch(false, 0, 0);
+      } else if (serialLine.startsWith("TOUCH ")) {
+        int x, y;
+        if (sscanf(serialLine.c_str(), "TOUCH %d %d", &x, &y) == 2) simulateDisplayTouch(true, x, y);
       } else if (serialLine.startsWith("UPDATEFROM ")) {
         updateOfferLocal(serialLine.substring(11));
         Serial.println("OK UPDATEFROM");
@@ -580,12 +580,6 @@ void pollSerial() {
         simulateDisplayDemo(serialLine.substring(5).toInt());
       } else if (serialLine.startsWith("CHIME ")) {
         simulateDisplayChime(serialLine.substring(6).toInt());
-      } else if (serialLine.startsWith("HOLD ")) {
-        int offset;
-        if (sscanf(serialLine.c_str(), "HOLD %d", &offset) == 1) simulateDisplayHold(offset);
-      } else if (serialLine.startsWith("DRAG ")) {
-        int start, end;
-        if (sscanf(serialLine.c_str(), "DRAG %d %d", &start, &end) == 2) simulateDisplayDrag(start, end);
       }
 #endif
       else if (serialLine.startsWith("VOICE ")) {

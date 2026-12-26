@@ -12,9 +12,9 @@
 namespace ui {
 namespace {
 constexpr int MinimumBrightness = 5, DefaultBrightness = 57, MaximumBrightness = 100;
-constexpr int BrightnessLeft = 36, BrightnessRight = 284, BrightnessY = 130;
-constexpr int BrightnessHitTop = 100, BrightnessHitBottom = 156;
-constexpr int ListTop = 52, ListPitch = 37, HomePitch = 31, ScanRows = 4;
+constexpr int BrightnessLeft = 60, BrightnessRight = 260, BrightnessY = 134;
+constexpr int BrightnessHitTop = 108, BrightnessHitBottom = 160;
+constexpr int ListTop = 48, ScanRows = 4;
 constexpr uint32_t ConfirmMs = 4000;
 constexpr uint16_t StandbyMinutes[] = {15, 30, 60, 120, 0};
 constexpr const char* StandbyNames[] = {"15 minutes", "30 minutes", "1 hour", "2 hours", "Never"};
@@ -74,35 +74,22 @@ SettingsScreen parent() {
   return SettingsScreen::Home;
 }
 
-void header(const char* title, const char* button = nullptr, Local action = Local::None) {
-  backButton();
-  localHit(0, 0, 60, 48, screen == SettingsScreen::Home ? Local::CloseSettings : Local::SettingsPage, int(parent()));
-  text(title, 66, 12, button ? 160 : 228, headline(), White);
-  if (button) {
-    canvas.fillSmoothRoundRect(232, 8, 76, 32, 10, Button);
-    center(button, 270, 17, &fonts::DejaVu12, Ice);
-    localHit(226, 0, 94, 46, action);
-  }
+void header(const char* title, const char* action = nullptr, Local local = Local::None) {
+  pageHeader(title, screen == SettingsScreen::Home ? Local::CloseSettings : Local::SettingsPage, int(parent()));
+  if (action) button(232, 6, 76, 32, action, Button, White, local, 0, 6);
 }
 
-void chevron(int x, int y) {
-  stroke(x, y - 5, x + 5, y, Dim, 1.1f);
-  stroke(x + 5, y, x, y + 5, Dim, 1.1f);
-}
-
-void smallButton(int x, int y, int width, const char* name, Local action, int index, bool warning = false) {
+void smallButton(int x, int y, int width, const char* name, Local action, int index) {
   const bool asking = confirmPending(action, index);
-  canvas.fillSmoothRoundRect(x, y, width, 26, 8, asking ? Gold : Button);
-  center(asking ? "Confirm" : name, x + width / 2, y + 7, &fonts::DejaVu12, asking ? Base : warning ? Gold : Ice);
-  localHit(x - 4, y - 4, width + 8, 34, action, index);
+  button(x, y, width, 28, asking ? "Confirm" : name, asking ? Gold : Button, asking ? Base : White, action, index);
 }
 
-void lock(int x, int y, uint32_t color) {
-  canvas.fillSmoothRoundRect(x - 5, y - 1, 10, 8, 2, color);
-  stroke(x - 3, y - 1, x - 3, y - 4, color, 1);
-  stroke(x + 3, y - 1, x + 3, y - 4, color, 1);
-  stroke(x - 3, y - 4, x, y - 6, color, 1);
-  stroke(x + 3, y - 4, x, y - 6, color, 1);
+// A choice in a list, with a check mark on the current one.
+void choice(int y, int height, const char* name, bool active, Local action, int index) {
+  card(Margin, y, 296, height, active ? Button : Panel);
+  text(name, Margin + 14, middle(Body, y + height / 2), 220, Body, White);
+  if (active) icon(Icon::Check, 288, y + height / 2, Ice);
+  localHit(Margin, y, 296, height + 3, action, index, {Margin, y, 296, height, 10});
 }
 
 String standbyName() {
@@ -119,185 +106,170 @@ String soundName() {
   return String(chimeVolume) + "%";
 }
 
+// Two columns of large tiles, so that every page is one easy tap away without scrolling.
 void homePage() {
   header("Settings");
   const WifiState wifi = wifiState();
-  const String rows[][2] = {
-      {"Brightness", String(brightness) + "%"},
-      {"Wi-Fi", !wifi.ssid.isEmpty() ? wifi.ssid : wifi.saved.empty() ? "Set up" : "Not connected"},
-      {"Screen standby", standbyName()},
-      {"Sounds", soundName()},
-      {"Accounts", account.linked ? "Spotify linked" : "Spotify not linked"},
-      {"Software", updateStatus().phase == UpdatePhase::Available ? "Update available" : MEDIADECK_VERSION},
+  const bool update = updateStatus().phase == UpdatePhase::Available;
+  const struct {
+    Icon shape;
+    const char* name;
+    String value;
+    SettingsScreen target;
+  } tiles[] = {
+      {Icon::Sun, "Brightness", String(brightness) + "%", SettingsScreen::Brightness},
+      {Icon::Wifi, "Wi-Fi", !wifi.ssid.isEmpty() ? wifi.ssid : wifi.saved.empty() ? "Set up" : "Not connected",
+       SettingsScreen::Wifi},
+      {Icon::Moon, "Standby", standbyName(), SettingsScreen::Standby},
+      {Icon::Bell, "Sounds", soundName(), SettingsScreen::Sounds},
+      {Icon::Person, "Accounts", account.linked ? "Spotify linked" : "Not linked", SettingsScreen::Accounts},
+      {Icon::Download, "Software", update ? "Update ready" : MEDIADECK_VERSION, SettingsScreen::Software},
   };
-  constexpr SettingsScreen targets[] = {SettingsScreen::Brightness, SettingsScreen::Wifi, SettingsScreen::Standby,
-                                        SettingsScreen::Sounds, SettingsScreen::Accounts, SettingsScreen::Software};
-  for (int i = 0; i < int(std::size(rows)); ++i) {
-    const int y = ListTop + i * HomePitch;
-    canvas.fillSmoothRoundRect(12, y, 296, 28, 9, Panel);
-    text(rows[i][0], 24, y + 5, 140, label(), White);
-    const int width = std::min(130, int(textWidth(rows[i][1], &fonts::DejaVu12)));
-    text(rows[i][1], 288 - width, y + 8, 130, &fonts::DejaVu12, Muted);
-    chevron(294, y + 14);
-    localHit(12, y, 296, HomePitch, Local::SettingsPage, int(targets[i]));
+  constexpr int width = 145, height = 58, gap = 6;
+  for (int i = 0; i < int(std::size(tiles)); ++i) {
+    const int x = Margin + i % 2 * (width + gap), y = ListTop + i / 2 * (height + gap);
+    const auto& tile = tiles[i];
+    card(x, y, width, height);
+    icon(tile.shape, x + 23, y + height / 2, Ice);
+    text(tile.name, x + 44, y + 27, width - 50, Body, White);
+    text(tile.value, x + 44, y + 44, width - 50, Caption, tile.target == SettingsScreen::Software && update ? Gold : Muted);
+    localHit(x, y, width + gap, height + gap, Local::SettingsPage, int(tile.target), {x, y, width, height, 10});
   }
 }
 
 void brightnessPage() {
   header("Brightness");
-  canvas.fillSmoothRoundRect(12, 59, 296, 147, 15, Panel);
-  text("Brightness", 27, 73, 180, label(), White);
-  right(String(brightness) + "%", 291, 73, label(), Ice);
-  const int thumb = BrightnessLeft + (BrightnessRight - BrightnessLeft) *
-                    (brightness - MinimumBrightness) / (MaximumBrightness - MinimumBrightness);
-  stroke(BrightnessLeft, BrightnessY, BrightnessRight, BrightnessY, Button, 4);
-  if (thumb > BrightnessLeft) stroke(BrightnessLeft, BrightnessY, thumb, BrightnessY, Ice, 4);
-  canvas.fillSmoothCircle(thumb, BrightnessY, 10, White);
-  localHit(12, BrightnessHitTop, 296, BrightnessHitBottom - BrightnessHitTop, Local::BrightnessSlider);
+  card(Margin, ListTop, 296, 124);
+  center(String(brightness) + "%", 160, 94, Title, White);
+  icon(Icon::SunSmall, 36, BrightnessY, Muted);
+  icon(Icon::Sun, 285, BrightnessY, Muted);
+  const float width = BrightnessRight - BrightnessLeft;
+  const float fraction = float(brightness - MinimumBrightness) / (MaximumBrightness - MinimumBrightness);
+  progressBar(BrightnessLeft, BrightnessY, width, fraction, 6, Ice);
+  circle(BrightnessLeft + width * fraction, BrightnessY, 11, White);
 
   constexpr const char* names[] = {"Dim", "Default", "Max"};
   constexpr int presets[] = {20, DefaultBrightness, MaximumBrightness};
   for (int i = 0; i < 3; ++i) {
-    const int x = 24 + i * 92;
     const bool active = brightness == presets[i];
-    canvas.fillSmoothRoundRect(x, 159, 88, 34, 9, active ? Ice : Button);
-    center(names[i], x + 44, 168, &fonts::DejaVu12, active ? Base : White);
-    localHit(x, 156, 88, 47, Local::BrightnessPreset, presets[i]);
+    button(Margin + i * 100, 180, 96, 40, names[i], active ? Ice : Button, active ? Base : White,
+           Local::BrightnessPreset, presets[i], 2);
   }
-  if (brightnessSaveFailed) center("Brightness could not be saved", 160, 219, &fonts::DejaVu12, Gold);
+  if (brightnessSaveFailed) center("Brightness could not be saved", 160, 234, Caption, Gold);
 }
 
 void wifiPage() {
   header("Wi-Fi", "Add", Local::WifiAdd);
   const WifiState wifi = wifiState();
-  if (!wifi.ssid.isEmpty()) {
-    signalBars(16, 66, wifiRssi());
-    text("Connected to " + wifi.ssid, 38, 53, 200, &fonts::DejaVu12, White);
-    right(wifi.ip, 308, 53, &fonts::DejaVu9, Muted);
-  } else {
-    text(wifi.saved.empty() ? "No saved networks" : "Trying saved networks", 16, 53, 290, &fonts::DejaVu12, Muted);
-  }
   if (wifi.saved.empty()) {
-    center("Tap Add to choose a network", 160, 130, label(), White);
+    notice(Icon::Wifi, "No saved networks", "Tap Add to choose one");
     return;
   }
+  constexpr int pitch = 38, height = 35;
   for (size_t i = 0; i < wifi.saved.size() && i < MaxWifiNetworks; ++i) {
-    const int y = 74 + int(i) * 33;
+    const int y = ListTop + int(i) * pitch;
     const bool current = wifi.saved[i] == wifi.ssid;
-    canvas.fillSmoothRoundRect(12, y, 296, 30, 8, current ? Button : Panel);
-    text(wifi.saved[i], 24, y + 6, 190, label(), White);
-    smallButton(228, y + 2, 74, "Forget", Local::WifiForget, int(i), true);
+    card(Margin, y, 296, height, Panel);
+    if (current) {
+      signalBars(24, y + 24, wifiRssi());
+      text(wifi.saved[i], 48, y + 16, 170, Body, White);
+      text("Connected", 48, y + 31, 170, Caption, Green);
+    } else {
+      text(wifi.saved[i], 24, middle(Body, y + height / 2), 190, Body, White);
+    }
+    smallButton(228, y + 4, 74, "Forget", Local::WifiForget, int(i));
   }
-  text("Joins the strongest saved network in range.", 16, 226, 290, &fonts::DejaVu9, Dim);
 }
+
+void lookingForNetworks(const char* message) { center(message, 160, middle(Body, 124), Body, Muted); }
 
 void scanPage() {
   header("Networks", "Rescan", Local::WifiRescan);
   const WifiState wifi = wifiState();
-  if (wifi.scanning && wifi.scan.empty()) {
-    center("Scanning...", 160, 110, label(), Muted);
-    return;
-  }
   if (wifi.scan.empty()) {
-    center("No networks found", 160, 105, label(), White);
-    center("Tap Rescan to look again", 160, 137, &fonts::DejaVu12, Muted);
+    if (wifi.scanning) lookingForNetworks("Looking for networks");
+    else notice(Icon::Wifi, "No networks found", "Tap Rescan to look again");
     return;
   }
+  constexpr int pitch = 40, height = 37;
   scanOffset = std::clamp(scanOffset, 0, std::max(0, int(wifi.scan.size()) - 1) / ScanRows * ScanRows);
   for (int row = 0; row < ScanRows && scanOffset + row < int(wifi.scan.size()); ++row) {
     const auto& network = wifi.scan[scanOffset + row];
-    const int y = ListTop + row * ListPitch;
+    const int y = ListTop + row * pitch;
     const bool saved = std::find(wifi.saved.begin(), wifi.saved.end(), network.ssid) != wifi.saved.end();
-    canvas.fillSmoothRoundRect(12, y, 296, 33, 9, Panel);
-    text(network.ssid, 24, y + (saved ? 3 : 8), 200, label(), White);
-    if (saved) text(network.ssid == wifi.ssid ? "Connected" : "Saved", 24, y + 20, 120, &fonts::DejaVu9, Green);
-    if (network.secure) lock(258, y + 17, Muted);
-    signalBars(274, y + 24, network.rssi, Ice);
-    localHit(12, y, 296, ListPitch, Local::WifiPick, scanOffset + row);
+    card(Margin, y, 296, height);
+    text(network.ssid, 24, saved ? y + 17 : middle(Body, y + height / 2), 215, Body, White);
+    if (saved) text(network.ssid == wifi.ssid ? "Connected" : "Saved", 24, y + 32, 120, Caption, Green);
+    if (network.secure) icon(Icon::Lock, 262, y + height / 2, Muted);
+    signalBars(280, y + 26, network.rssi);
+    localHit(Margin, y, 296, pitch, Local::WifiPick, scanOffset + row, {Margin, y, 296, height, 10});
   }
-  if (scanOffset > 0) {
-    text("<  Back", 14, 214, 90, &fonts::DejaVu12, Ice);
-    localHit(0, 204, 100, 36, Local::WifiPage, -ScanRows);
-  }
-  if (scanOffset + ScanRows < int(wifi.scan.size())) {
-    right("More  >", 305, 214, &fonts::DejaVu12, Ice);
-    localHit(222, 204, 98, 36, Local::WifiPage, ScanRows);
-  }
-  if (wifi.scanning) center("Scanning...", 160, 214, &fonts::DejaVu12, Muted);
+  pager(scanOffset > 0, scanOffset + ScanRows < int(wifi.scan.size()), Local::WifiPage, ScanRows);
+  if (wifi.scanning) center("Scanning", 160, middle(Caption, 223), Caption, Muted);
 }
 
 void passwordPage() {
   const WifiState wifi = wifiState();
   if (joinSent && wifi.join == WifiJoin::Joining) {
-    center("Connecting to", 160, 88, label(), Muted);
-    center(chosen.ssid, 160, 112, headline(), White);
+    notice(Icon::Wifi, chosen.ssid, "Connecting");
     return;
   }
-  canvas.fillSmoothRoundRect(7, 5, 41, 44, 9, Button);
-  stroke(29, 20, 23, 27, Ice, 1.3f);
-  stroke(23, 27, 29, 34, Ice, 1.3f);
-  localHit(0, 0, 49, 52, Local::SettingsPage, int(SettingsScreen::WifiScan));
-  canvas.fillSmoothRoundRect(53, 5, 260, 44, 9, Panel);
-  if (password.isEmpty()) text("Password for " + chosen.ssid, 62, 17, 242, label(), Muted);
-  else text(password, 62, 17, 242, label(), White);
-  drawKeyboard(passwordKeys, "Join", Local::WifiKey, Local::WifiJoin, validWifi(chosen.ssid, password));
+  backButton(Local::SettingsPage, int(SettingsScreen::WifiScan));
+  shape(44, 4, 264, 36, 18, Panel);
+  inputText(password, "Password for " + chosen.ssid, 60, HeaderMiddle, 234);
+  drawKeyboard(passwordKeys, "Join", Local::WifiKey, Local::WifiJoin,
+               validWifi(chosen.ssid, password) && (!chosen.secure || !password.isEmpty()));
 }
 
 void standbyPage() {
   header("Screen standby");
-  text("Turn the screen off after no playback or touch for", 16, 50, 292, &fonts::DejaVu9, Muted);
+  text("Turns off when nothing has played for", Margin + 2, 58, 294, Caption, Muted);
   for (size_t i = 0; i < std::size(StandbyMinutes); ++i) {
-    const int y = 68 + int(i) * 33;
-    const bool active = uint32_t(StandbyMinutes[i]) * 60000 == idleTimeout;
-    canvas.fillSmoothRoundRect(12, y, 296, 29, 8, active ? Ice : Panel);
-    text(StandbyNames[i], 24, y + 6, 200, label(), active ? Base : White);
-    localHit(12, y, 296, 33, Local::StandbyChoice, int(i));
+    choice(67 + int(i) * 34, 31, StandbyNames[i], uint32_t(StandbyMinutes[i]) * 60000 == idleTimeout,
+           Local::StandbyChoice, int(i));
   }
 }
 
 void soundsPage() {
   header("Sounds");
-  text("Short chimes for players, Wi-Fi, and more", 16, 50, 292, &fonts::DejaVu9, Muted);
+  text("Short chimes for players and Wi-Fi", Margin + 2, 58, 294, Caption, Muted);
   for (size_t i = 0; i < std::size(SoundLevels); ++i) {
-    const int y = 70 + int(i) * 39;
-    const bool active = SoundLevels[i] == chimeVolume;
-    canvas.fillSmoothRoundRect(12, y, 296, 34, 9, active ? Ice : Panel);
-    text(SoundNames[i], 24, y + 8, 200, label(), active ? Base : White);
-    localHit(12, y, 296, 39, Local::SoundChoice, int(i));
+    choice(68 + int(i) * 42, 39, SoundNames[i], SoundLevels[i] == chimeVolume, Local::SoundChoice, int(i));
   }
 }
 
 void accountsPage() {
   header("Accounts");
-  canvas.fillSmoothRoundRect(12, 50, 296, 98, 12, Panel);
-  text("Spotify", 24, 58, 150, label(), White);
-  text(account.linked ? "Linked" : "Not linked. Link it over USB.", 24, 81, 280, &fonts::DejaVu12,
-       account.linked ? Green : Muted);
-  text("Default output: " + (account.output.isEmpty() ? String("none") : account.output), 24, 103, 196,
-       &fonts::DejaVu12, Muted);
-  if (!account.output.isEmpty()) smallButton(228, 97, 72, "Clear", Local::SpotifyClearOutput, 0);
-  if (account.linked) smallButton(208, 55, 92, "Unlink", Local::SpotifyUnlink, 0, true);
-  text("Pick it on Spotify's Devices page.", 24, 128, 280, &fonts::DejaVu9, Dim);
+  card(Margin, ListTop, 296, 100);
+  text("Spotify", 26, 72, 160, Body, White);
+  text(account.linked ? "Linked" : "Link it from a computer over USB", 26, 90, 270, Caption, account.linked ? Green : Muted);
+  if (account.linked) smallButton(204, 60, 92, "Unlink", Local::SpotifyUnlink, 0);
+  fill(26, 102, 268, 1, Button);
+  const bool output = !account.output.isEmpty();
+  text("Default output", 26, 120, 160, Caption, White);
+  text(output ? account.output : String("Choose one on the Devices page"), 26, 137, output ? 170 : 270, Caption, Muted);
+  if (output) smallButton(204, 111, 92, "Clear", Local::SpotifyClearOutput, 0);
 
-  canvas.fillSmoothRoundRect(12, 156, 296, 74, 12, Panel);
-  text("Voice search", 24, 164, 150, label(), White);
-  text(voiceKey ? "Groq key saved" : "No Groq key. Add one over USB.", 24, 192, 200, &fonts::DejaVu12,
+  card(Margin, 154, 296, 58);
+  text("Voice search", 26, 178, 160, Body, White);
+  text(voiceKey ? "Groq key saved" : "Add a Groq key from a computer over USB", 26, 196, voiceKey ? 170 : 270, Caption,
        voiceKey ? Green : Muted);
-  if (voiceKey) smallButton(208, 186, 92, "Forget key", Local::VoiceForget, 0, true);
+  if (voiceKey) smallButton(204, 169, 92, "Forget key", Local::VoiceForget, 0);
 }
 
 void softwarePage() {
   header("Software");
-  canvas.fillSmoothRoundRect(12, 50, 296, 92, 12, Panel);
+  card(Margin, ListTop, 296, 84);
   const WifiState wifi = wifiState();
   const String rows[][2] = {
       {"Version", MEDIADECK_VERSION},
-      {"Network address", wifi.ip.isEmpty() ? String("offline") : wifi.ip},
+      {"Network address", wifi.ip.isEmpty() ? String("Offline") : wifi.ip},
       {"Free memory", String(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 1024) + " KB"},
   };
   for (int i = 0; i < 3; ++i) {
-    text(rows[i][0], 24, 60 + i * 27, 140, &fonts::DejaVu12, Muted);
-    right(rows[i][1], 296, 60 + i * 27, &fonts::DejaVu12, White);
+    const int y = 70 + i * 25;
+    text(rows[i][0], 26, y, 140, Caption, Muted);
+    right(rows[i][1], 294, y, Caption, White, 150);
   }
   updatePanel();
 }
@@ -310,7 +282,6 @@ void leaveSettings() {
 }  // namespace
 
 int brightness = DefaultBrightness;
-bool adjustingBrightness = false;
 uint32_t idleTimeout = PlaybackStandby::DefaultIdleTimeout;
 
 void loadSettings() {
@@ -380,7 +351,7 @@ void settingsView() {
     case SettingsScreen::Accounts: accountsPage(); break;
     case SettingsScreen::Software: softwarePage(); break;
   }
-  drawToast(screen == SettingsScreen::WifiPassword ? 22 : 206);
+  drawToast(screen == SettingsScreen::WifiPassword ? HeaderMiddle : 220);
 }
 
 void settingsAction(Local action, int index, int x) {
@@ -452,9 +423,9 @@ void settingsAction(Local action, int index, int x) {
       if (confirmed(action, 0)) {
         if (forgetSpotifyLogin()) {
           // The Spotify task reads the account at startup, so restart into the unlinked state.
-          canvas.fillScreen(Base);
-          center("Restarting", 160, 108, headline(), White);
-          canvas.pushSprite(0, 0);
+          clear(Base);
+          center("Restarting", 160, middle(Heading, H / 2), Heading, White);
+          showCanvas();
           delay(400);
           ESP.restart();
         }

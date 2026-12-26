@@ -1,5 +1,6 @@
-// The on-screen keyboard shared by Search and Wi-Fi passwords. Letters have a sticky Shift;
-// two symbol pages cover every printable ASCII character.
+// The on-screen keyboard shared by Search and Wi-Fi passwords. It follows the layout of a phone
+// keyboard: Shift and Delete sit beside the third row. Two symbol pages cover every printable ASCII
+// character.
 #include "Ui.h"
 
 #include <cstring>
@@ -9,22 +10,19 @@ namespace {
 constexpr const char* Letters[] = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
 constexpr const char* Symbols[] = {"1234567890", "-/:;()$&@\"", ".,?!'"};
 constexpr const char* MoreSymbols[] = {"[]{}#%^*+=", "_\\|~<>`", ".,?!'"};
-constexpr int KeyTop = 61, KeyPitch = 31, RowPitch = 42;
+constexpr int KeyTop = 50, KeyHeight = 42, RowPitch = 47, KeyPitch = 31, KeyGap = 3, KeyRadius = 7;
+constexpr int SideWidth = 44;
 
-void key(int x, int width, const String& name, int value, Local action, bool highlighted = false) {
-  canvas.fillSmoothRoundRect(x, 190, width, 43, 7, highlighted ? Ice : Button);
-  center(name, x + width / 2, 203, &fonts::DejaVu12, highlighted ? Base : White);
-  localHit(x - 2, 189, width + 4, 48, action, value);
+// Touch areas meet halfway between keys, so a tap in a gap still types.
+void key(int x, int row, int width, uint32_t color, Local action, int value) {
+  const int y = KeyTop + row * RowPitch;
+  shape(x, y, width, KeyHeight, KeyRadius, color);
+  localHit(x - 2, y - 2, width + KeyGap + 1, RowPitch, action, value, {x, y, width, KeyHeight, KeyRadius});
 }
 
-void shiftArrow(int x, int y, uint32_t color) {
-  stroke(x, y - 8, x - 7, y, color, 1.2f);
-  stroke(x, y - 8, x + 7, y, color, 1.2f);
-  stroke(x - 7, y, x - 3, y, color, 1.2f);
-  stroke(x + 7, y, x + 3, y, color, 1.2f);
-  stroke(x - 3, y, x - 3, y + 7, color, 1.2f);
-  stroke(x + 3, y, x + 3, y + 7, color, 1.2f);
-  stroke(x - 3, y + 7, x + 3, y + 7, color, 1.2f);
+void namedKey(int x, int row, int width, const char* name, uint32_t color, uint32_t ink, Local action, int value = 0) {
+  key(x, row, width, color, action, value);
+  center(name, x + width / 2, middle(Caption, KeyTop + row * RowPitch + KeyHeight / 2), Caption, ink);
 }
 }  // namespace
 
@@ -32,29 +30,53 @@ void drawKeyboard(const Keyboard& board, const char* actionLabel, Local press, L
   const char* const* rows = !board.numbers ? Letters : board.shift ? MoreSymbols : Symbols;
   for (int row = 0; row < 3; ++row) {
     const int count = strlen(rows[row]);
+    // The five punctuation keys use the room that the letters would take.
+    const int pitch = count == 5 ? 43 : KeyPitch, width = pitch - KeyGap;
+    const int left = (W - count * pitch + KeyGap) / 2;
     for (int i = 0; i < count; ++i) {
-      const int x = (W - count * KeyPitch) / 2 + i * KeyPitch;
-      const int y = KeyTop + row * RowPitch;
       char value = rows[row][i];
       if (!board.numbers && board.shift) value = toupper(value);
-      canvas.fillSmoothRoundRect(x, y, 29, 38, 6, Button);
-      center(String(value), x + 14, y + 9, label(), White);
-      localHit(x, y, KeyPitch, RowPitch - 1, press, uint8_t(value));
+      const int x = left + i * pitch;
+      key(x, row, width, Button, press, uint8_t(value));
+      center(String(value), x + width / 2, middle(Body, KeyTop + row * RowPitch + KeyHeight / 2), Body, White);
     }
   }
-  key(7, 46, board.numbers ? "ABC" : "123", KeyMode, press);
+  constexpr int sideMiddle = KeyTop + 2 * RowPitch + KeyHeight / 2, right = W - 6 - SideWidth;
   if (board.numbers) {
-    key(57, 42, board.shift ? "123" : "#+=", KeyShift, press);
+    namedKey(6, 2, SideWidth, board.shift ? "123" : "#+=", Panel, White, press, KeyShift);
   } else {
-    canvas.fillSmoothRoundRect(57, 190, 42, 43, 7, board.shift ? Ice : Button);
-    shiftArrow(78, 210, board.shift ? Base : White);
-    localHit(55, 189, 46, 48, press, KeyShift);
+    key(6, 2, SideWidth, board.shift ? White : Panel, press, KeyShift);
+    icon(board.shift ? Icon::ShiftFilled : Icon::Shift, 6 + SideWidth / 2, sideMiddle, board.shift ? Base : White);
   }
-  key(103, 88, "Space", ' ', press);
-  key(195, 52, "Delete", KeyDelete, press);
-  canvas.fillSmoothRoundRect(251, 190, 62, 43, 7, actionEnabled ? Ice : Panel);
-  center(actionLabel, 282, 203, &fonts::DejaVu12, actionEnabled ? Base : Dim);
-  if (actionEnabled) localHit(249, 189, 71, 48, submit);
+  key(right, 2, SideWidth, Panel, press, KeyDelete);
+  icon(Icon::Delete, right + SideWidth / 2, sideMiddle, White);
+
+  namedKey(6, 3, 60, board.numbers ? "ABC" : "123", Panel, White, press, KeyMode);
+  namedKey(69, 3, 164, "space", Button, White, press, ' ');
+  if (actionEnabled) {
+    namedKey(236, 3, 78, actionLabel, Ice, Base, submit);
+  } else {
+    shape(236, KeyTop + 3 * RowPitch, 78, KeyHeight, KeyRadius, Panel);
+    center(actionLabel, 275, middle(Caption, KeyTop + 3 * RowPitch + KeyHeight / 2), Caption, Dim);
+  }
+}
+
+// Text being typed keeps its end in view, followed by a cursor.
+void inputText(const String& value, const String& hint, int x, int y, int width) {
+  const int baseline = middle(Body, y);
+  if (value.isEmpty()) {
+    shape(x, y - 9, 2, 18, 1, Ice);
+    text(hint, x + 6, baseline, width - 6, Body, Dim);
+    return;
+  }
+  String shown = value;
+  while (textWidth(shown, Body) > width - 5) {
+    unsigned first = 1;
+    while (first < shown.length() && (uint8_t(shown[first]) & 0xC0) == 0x80) ++first;
+    shown.remove(0, first);
+  }
+  text(shown, x, baseline, width, Body, White);
+  shape(x + textWidth(shown, Body) + 2, y - 9, 2, 18, 1, Ice);
 }
 
 void pressKey(Keyboard& board, String& text, int code, unsigned maximum) {

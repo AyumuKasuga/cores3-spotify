@@ -1,11 +1,9 @@
 #include "Ui.h"
 #include "Chimes.h"
+#include "LocalArt.h"
 #include "Pictures.h"
 
 #include <algorithm>
-#include <cmath>
-
-#include "LocalArt.h"
 
 namespace ui {
 namespace {
@@ -17,13 +15,13 @@ int searchMaxScroll() {
 
 const char* voiceNote(VoiceStatus status) {
   switch (status) {
-    case VoiceStatus::Setup: return "Set up voice over USB";
-    case VoiceStatus::NoSpeech: return "No speech heard. Try again.";
-    case VoiceStatus::Sending: return "Transcribing...";
+    case VoiceStatus::Setup: return "Set up voice on a computer";
+    case VoiceStatus::NoSpeech: return "No speech heard";
+    case VoiceStatus::Sending: return "Transcribing";
     case VoiceStatus::Offline: return "Voice service unreachable";
     case VoiceStatus::Rejected: return "Check the Groq API key";
-    case VoiceStatus::Limited: return "Voice limit reached. Try later.";
-    case VoiceStatus::Error: return "Voice input failed. Try again.";
+    case VoiceStatus::Limited: return "Voice limit reached";
+    case VoiceStatus::Error: return "Voice input failed";
     default: return "";
   }
 }
@@ -60,97 +58,121 @@ void scrollSearch(int origin, int distance) {
   if (distance > 0 && searchScroll >= searchMaxScroll() - SearchRow) searchMore();
 }
 
-void searchView() {
-  canvas.fillSmoothRoundRect(7, 5, 41, 44, 9, Button);
-  stroke(29, 20, 23, 27, Ice, 1.3f);
-  stroke(23, 27, 29, 34, Ice, 1.3f);
-  localHit(0, 0, 49, 52, Local::SearchBack);
-  canvas.fillSmoothRoundRect(53, 5, 206, 44, 9, Panel);
-  const String& query = searchEditing ? searchDraft : searchText;
-  text(query.isEmpty() ? "Search Spotify" : query, 62, 17, 187, label(), query.isEmpty() ? Muted : White);
-  if (!voiceBusy()) localHit(51, 0, 210, 52, Local::SearchEdit);
-  const auto voice = voiceStatus();
-  const bool recording = voice == VoiceStatus::Recording;
-  canvas.fillSmoothRoundRect(265, 5, 48, 44, 9, recording ? Gold : Button);
-  if (recording) {
-    stroke(289, 36, 289, 19, Base, 1.8f);
-    stroke(289, 18, 281, 26, Base, 1.8f);
-    stroke(289, 18, 297, 26, Base, 1.8f);
+void itemRow(const SpotifyItem& item, int index, int y, int height, int top) {
+  const int middleY = y + height / 2;
+  card(Margin, y, 296, height);
+  if (const auto cover = pictureFor(artworkFor(item.artUrl), PictureKind::Row)) {
+    cover->draw(Margin + 2, middleY - 17, 8);
   } else {
-    microphone(289, 27, voice == VoiceStatus::Sending ? Dim : Ice);
+    icon(Icon::Note, Margin + 19, middleY, Line);
   }
-  if (voice != VoiceStatus::Sending) localHit(263, 0, 57, 52, Local::SearchMic);
+  const char* kind = item.type == "track" ? "Song" : item.type == "album" ? "Album" : item.type == "artist" ? "Artist" :
+                     item.type == "playlist" ? "Playlist" : "";
+  String detail = kind;
+  if (*kind && !item.subtitle.isEmpty()) detail += " · ";
+  detail += item.subtitle;
+  constexpr int left = Margin + 46, width = 296 - 46 - 12;
+  if (detail.isEmpty()) {
+    text(item.name, left, middle(Body, middleY), width, Body, White);
+  } else {
+    text(item.name, left, middleY - 1, width, Body, White);
+    text(detail, left, middleY + 14, width, Caption, Muted);
+  }
+  const int from = std::max(top, y);
+  localHit(Margin, from, 296, std::min(H, y + height + 3) - from, Local::SpotifyItem, index, {Margin, y, 296, height, 10});
+}
 
+// The field and microphone stay in place while the page below them changes.
+void searchHeader(bool recording, bool sending) {
+  constexpr int left = 44, width = 230;
+  backButton(Local::SearchBack);
+  shape(left, 4, width, 36, 18, Panel);
   if (searchEditing) {
-    drawKeyboard(searchKeys, "Search", Local::SearchKey, Local::SearchSubmit);
+    inputText(searchDraft, "Search Spotify", left + 16, HeaderMiddle, width - 30);
+  } else {
+    text(searchText.isEmpty() ? "Search Spotify" : searchText, left + 16, middle(Body, HeaderMiddle), width - 30, Body,
+         searchText.isEmpty() ? Dim : White);
+  }
+  if (!recording && !sending) localHit(46, 0, 230, HeaderBottom, Local::SearchEdit, 0, {left, 4, width, 36, 18});
+  circle(298, HeaderMiddle, 18, recording ? Gold : Button);
+  icon(recording ? Icon::Send : Icon::Microphone, 298, HeaderMiddle, recording ? Base : White, sending ? 88 : 255);
+  if (!sending) localHit(276, 0, 44, HeaderBottom, Local::SearchMic, 0, round(298, HeaderMiddle, 18));
+}
+
+// The ring around the microphone runs out with the recording time.
+void recordingView() {
+  const uint32_t elapsed = std::min<uint32_t>(millis() - voiceStarted(), VoiceDurationMs);
+  constexpr int y = 116;
+  circle(160, y, 44, Panel);
+  icon(Icon::MicrophoneLarge, 160, y, Gold);
+  ring(160, y, 50, 4, 360.0f * elapsed / VoiceDurationMs, 360, Gold);
+  center("Listening", 160, 194, Heading, White);
+  center("Tap to send", 160, 216, Caption, Muted);
+  localHit(0, HeaderBottom, W, H - HeaderBottom, Local::SearchMic, 0, round(160, y, 44));
+}
+
+void searchView() {
+  const auto voice = voiceStatus();
+  const bool recording = voice == VoiceStatus::Recording, sending = voice == VoiceStatus::Sending;
+  searchHeader(recording, sending);
+  if (searchEditing) {
+    String query = searchDraft;
+    query.trim();
+    drawKeyboard(searchKeys, "Search", Local::SearchKey, Local::SearchSubmit, !query.isEmpty());
     return;
   }
   if (recording) {
-    const uint32_t elapsed = millis() - voiceStarted();
-    const uint32_t remaining = elapsed < VoiceDurationMs ? VoiceDurationMs - elapsed : 0;
-    center("Listening", 160, 89, headline(), White);
-    center("Tap to send  " + String((remaining + 999) / 1000) + "s", 160, 135, label(), Gold);
+    recordingView();
     return;
   }
-  if (voiceBusy()) {
-    center(voiceNote(voice), 160, 106, label(), White);
+  if (sending) {
+    center(voiceNote(voice), 160, middle(Body, 124), Body, Muted);
     return;
   }
   const SpotifyFrame* view = spotify && spotify->page == SpotifyPage::Search &&
                              spotify->searchQuery == searchText ? spotify.get() : nullptr;
   const int32_t retry = view && view->retryAt ? int32_t(view->retryAt - millis()) : 0;
   if (!view || view->items.empty()) {
-    const char* heading = searchVoice ? voiceNote(voice) : "";
-    if (searchBusy) heading = "Searching...";
-    else if (!*heading && view && view->status != SpotifyStatus::Ready) heading = spotifyNote(view->status);
-    else if (!*heading) heading = searchText.isEmpty() ? "Tap the mic or search field" : "No results";
-    if (!searchBusy && view && view->retryAt) {
-      heading = retry > 0 ? spotifyNote(view->status) : "Spotify search ready to retry";
-      if (retry > 0) center("Retry in " + timeText((retry + 999) / 1000), 160, 140, &fonts::DejaVu12, Muted);
-      else {
-        canvas.fillSmoothRoundRect(103, 134, 114, 44, 9, Button);
-        center("Retry search", 160, 148, &fonts::DejaVu12, Ice);
-        localHit(100, 131, 120, 50, Local::SearchSubmit, 1);
+    const char* spoken = searchVoice ? voiceNote(voice) : "";
+    if (searchBusy) {
+      center("Searching", 160, middle(Body, 124), Body, Muted);
+    } else if (view && view->retryAt) {
+      if (retry > 0) {
+        notice(Icon::Search, spotifyNote(view->status), "Try again in " + timeText((retry + 999) / 1000));
+      } else {
+        notice(Icon::Search, "Ready to search again", "");
+        button(100, 160, 120, 40, "Try again", Button, White, Local::SearchSubmit, 1, 8);
       }
+    } else if (*spoken) {
+      const bool again = voice == VoiceStatus::NoSpeech || voice == VoiceStatus::Offline || voice == VoiceStatus::Error;
+      notice(Icon::Microphone, spoken, again ? "Tap the microphone to try again" : "");
+    } else if (view && view->status != SpotifyStatus::Ready) {
+      notice(Icon::Search, spotifyNote(view->status), "");
+    } else if (searchText.isEmpty()) {
+      notice(Icon::Search, "Find something to play", "Type a name, or tap the microphone");
+    } else {
+      notice(Icon::Search, "No results", "Check the spelling or try another name");
     }
-    center(heading, 160, 105, label(), White);
     return;
   }
 
   searchScroll = std::clamp(searchScroll, 0, searchMaxScroll());
-  canvas.setClipRect(0, SearchTop, W, H - SearchTop);
+  clipRows(SearchTop);
   for (int i = searchScroll / SearchRow; i < int(view->items.size()); ++i) {
     const int y = SearchTop + i * SearchRow - searchScroll;
     if (y >= H) break;
-    const auto& item = view->items[i];
-    canvas.fillSmoothRoundRect(9, y + 2, 302, 40, 8, Panel);
-    if (const auto picture = pictureFor(artworkFor(item.artUrl), PictureKind::Row)) {
-      picture->draw(canvas, 13, y + 5);
-    } else {
-      icon(Icon::Note, 30, y + 22, Dim);
-    }
-    text(item.name, 55, y + 4, 240, label(), White);
-    String detail = item.type == "track" ? "Song" : item.type == "album" ? "Album" :
-                    item.type == "artist" ? "Artist" : "Playlist";
-    if (!item.subtitle.isEmpty()) detail += " / " + item.subtitle;
-    text(detail, 55, y + 24, 240, &fonts::DejaVu9, Muted);
-    const int top = std::max(SearchTop, y + 2);
-    localHit(9, top, 302, std::min(H, y + 42) - top, Local::SpotifyItem, i);
+    itemRow(view->items[i], i, y, SearchRow - 3, SearchTop);
   }
   const int footer = SearchTop + int(view->items.size()) * SearchRow - searchScroll;
   if (view->more && footer < H) {
-    center(retry > 0 ? spotifyNote(view->status) : searchBusy ? "Loading more..." : "More results",
-           160, footer + 12, &fonts::DejaVu12, Ice);
-    localHit(9, footer, 302, SearchRow, Local::SearchMore);
+    center(retry > 0 ? spotifyNote(view->status) : searchBusy ? "Loading more" : "More results",
+           160, middle(Caption, footer + SearchRow / 2), Caption, Ice);
+    localHit(Margin, footer, 296, SearchRow, Local::SearchMore, 0, {Margin, footer, 296, SearchRow - 3, 10});
   }
-  canvas.clearClipRect();
+  clipRows();
   if (view->status == SpotifyStatus::ChooseDevice) {
-    canvas.fillSmoothRoundRect(42, 205, 236, 33, 8, Button);
-    center("Choose a playback device", 160, 213, &fonts::DejaVu12, Gold);
-    hits.insert(hits.begin(), {42, 201, 236, 39, nullptr, Play, int(SpotifyPage::Devices), Local::SpotifyTab});
-  } else if (searchVoice && *voiceNote(voice)) {
-    canvas.fillSmoothRoundRect(42, 209, 236, 27, 8, Button);
-    center(voiceNote(voice), 160, 215, &fonts::DejaVu12, Gold);
+    button(80, 200, 160, 34, "Choose a device", Line, Gold, Local::SpotifyTab, int(SpotifyPage::Devices));
+    std::rotate(hits.rbegin(), hits.rbegin() + 1, hits.rend());  // It covers the results.
   }
 }
 
@@ -174,7 +196,11 @@ void searchAction(Local action, int index) {
       spotifyTab = SpotifyPage::Search;
       searchText = "";
       searchScroll = 0;
-      searchVoice = searchBusy = searchEditing = false;
+      searchVoice = searchBusy = false;
+      // Start with the keyboard open, since a new search always begins with a query.
+      searchDraft = "";
+      searchKeys = {};
+      searchEditing = true;
       spotify.reset();
     }
   } else if (action == Local::SearchEdit) {

@@ -3,10 +3,11 @@
 // Turns downloaded artwork into finished pictures on a background task, because decoding a cover
 // takes long enough to freeze the display.
 #include "Deck.h"
+#include "Paint.h"
 
-#include <M5Unified.h>
+#include <memory>
 
-// Backdrop fills the main screen, Cover is the Spotify page's 86 px square, and Row is the 34 px
+// Backdrop fills the main screen, Cover is the Spotify page's 96 px square, and Row is the 34 px
 // square in search results.
 enum class PictureKind : uint8_t { Backdrop, Cover, Row };
 
@@ -18,8 +19,8 @@ struct Picture {
   Picture(const Picture&) = delete;
   Picture& operator=(const Picture&) = delete;
   ~Picture() { free(pixels); }
-  void draw(M5Canvas& canvas, int x, int y) const {
-    canvas.pushImage(x, y, width, height, reinterpret_cast<const lgfx::swap565_t*>(pixels));
+  void draw(int x, int y, int radius, int alpha = 255) const {
+    ui::picture(pixels, width, height, x, y, radius, alpha);
   }
 };
 
@@ -27,6 +28,8 @@ void startPictures();
 // The finished picture, or nullptr while it is being prepared or if it can't be decoded. Call it on
 // every redraw.
 std::shared_ptr<const Picture> pictureFor(const std::shared_ptr<const Artwork>& art, PictureKind kind);
+// Shown without artwork and while it loads. nullptr if there was no memory for it.
+const Picture* plainBackdrop();
 // True once after a picture finishes, so the display can redraw.
 bool takeNewPicture();
 #ifdef MEDIADECK_DIAGNOSTICS

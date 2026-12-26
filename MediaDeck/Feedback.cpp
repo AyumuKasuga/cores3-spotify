@@ -139,11 +139,11 @@ void showToast(const String& message, uint32_t color, uint32_t duration) {
   toast.until = millis() + duration;
 }
 
-bool drawToast(int y) {
+bool drawToast(int middleY) {
   if (toast.text.isEmpty() || int32_t(toast.until - millis()) <= 0) return false;
-  const int width = std::min(300, int(textWidth(toast.text, &fonts::DejaVu12)) + 28);
-  canvas.fillSmoothRoundRect(160 - width / 2, y, width, 25, 8, Button);
-  center(toast.text, 160, y + 6, &fonts::DejaVu12, toast.color);
+  // As wide as the page, so that it covers whole lines instead of cutting through them.
+  shape(Margin, middleY - 14, 296, 28, 14, Line);
+  center(toast.text, 160, middle(Caption, middleY), Caption, toast.color, 272);
   return true;
 }
 

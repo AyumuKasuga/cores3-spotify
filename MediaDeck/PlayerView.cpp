@@ -18,53 +18,65 @@ const char* stateLabel(const Player& p) {
 
 String track(const Player& p) {
   if (!p.title.isEmpty()) return p.title;
-  if (p.active()) return !p.source.isEmpty() ? p.source : "Media session";
-  return "Volume controls";
+  if (p.active()) return !p.source.isEmpty() ? p.source : "Now playing";
+  return "Ready to play";
 }
 
-void controlHit(const Player& p, int x, int y, int w, int h, Control action, int value = 0) {
-  if ((p.controls & action) && controlOnline(p)) hits.push_back({x, y, w, h, &p, action, value, Local::None});
+void controlHit(const Player& p, int x, int y, int w, int h, Control action, int value = 0, Look look = {}) {
+  if ((p.controls & action) && controlOnline(p)) hits.push_back({x, y, w, h, &p, action, value, Local::None, look});
 }
 
-bool drawBackdrop(const Player& player) {
-  const auto picture = pictureFor(player.art, PictureKind::Backdrop);
-  if (picture) picture->draw(canvas, 0, 0);
-  return bool(picture);
+// Artwork that arrives while the screen is already showing fades in instead of popping up.
+constexpr uint32_t FadeMs = 280;
+bool artworkMissing = false;
+uint32_t fadeStarted = 0;
+const Picture* previewed = nullptr;  // Already seen during a swipe, so it doesn't fade in.
+
+void drawPlain() {
+  if (const Picture* plain = plainBackdrop()) plain->draw(0, 0, 0);
+  else clear(Base);
 }
 
-// Draws the receiver switcher ending at the right edge and returns its left edge.
-int switcher(int right) {
-  if (devices.size() < 2) return right;
-  constexpr int width = 66;
-  const int x = right - width;
-  canvas.fillSmoothRoundRect(x, 9, width, 29, 11, Button);
-  center(String(selected + 1) + "/" + String(devices.size()), x + width / 2, 16, label(), White);
-  stroke(x + 13, 19, x + 9, 23, Ice);
-  stroke(x + 9, 23, x + 13, 27, Ice);
-  stroke(x + width - 13, 19, x + width - 9, 23, Ice);
-  stroke(x + width - 9, 23, x + width - 13, 27, Ice);
-  localHit(x - 1, 0, width / 2 + 1, 39, Local::PreviousDevice);
-  localHit(x + width / 2, 0, width / 2 + 1, 39, Local::NextDevice);
-  return x;
+void drawBackdrop(const Player& player, bool preview) {
+  const auto image = pictureFor(player.art, PictureKind::Backdrop);
+  int alpha = 255;
+  if (preview) {
+    previewed = image.get();
+  } else {
+    if (image && artworkMissing && image.get() != previewed) fadeStarted = millis() | 1;
+    artworkMissing = !image;
+    if (!image) fadeStarted = 0;
+    if (fadeStarted) {
+      const float left = 1 - float(millis() - fadeStarted) / FadeMs;
+      if (left <= 0) fadeStarted = 0;
+      else alpha = lroundf(255 * (1 - left * left));
+    }
+  }
+  if (!image || alpha < 255) drawPlain();
+  if (image) image->draw(0, 0, 0, alpha);
 }
 
-void spotifyLogo(int x, int y) {
-  canvas.fillSmoothCircle(x, y, 13, SpotifyGreen);
-  arc(x, y + 7.5f, 13, 52, 128, 2.7f, Base);
-  arc(x, y + 9.5f, 10, 54, 126, 2.3f, Base);
-  arc(x, y + 11.5f, 7.5f, 57, 123, 1.9f, Base);
+// One dot per receiver below its name, like the pages of a home screen.
+void pageDots(int x, int y) {
+  const size_t shown = std::min<size_t>(devices.size(), 12);
+  for (size_t i = 0; i < shown; ++i) circle(x + 2.5f + i * 9, y, 2.5f, White, i == std::min(selected, shown - 1) ? 255 : 88);
 }
 
-// Phone-style signal bars. No filled bar means the display is offline.
-void wifiBars(int x, int bottom) { signalBars(x, bottom, wifiRssi()); }
-
-// Icon-only volume button. The level appears in the popover it opens.
-void volumeButton(const Player& p, int x, bool open) {
-  canvas.fillSmoothRoundRect(x, 9, 34, 29, 10, open ? Ice : Button);
-  icon(p.muted ? Icon::Silent : Icon::Sound, x + 17, 23, open ? Base : White);
-  localHit(x - 2, 0, 38, 39, Local::VolumeToggle);
+// A control without a background of its own. The highlight under a finger shows its size.
+void bareButton(const Player& p, int x, int y, Icon shape, Control action, bool showDisabled) {
+  const bool supported = p.controls & action;
+  if (!supported && !showDisabled) return;
+  if (trackChangePending(p, action)) {
+    for (int dot = -8; dot <= 8; dot += 8) circle(x + dot, y, 2.2f, White);
+    return;
+  }
+  const bool usable = supported && controlOnline(p);
+  icon(shape, x, y, White, usable ? 255 : 88);
+  if (usable) controlHit(p, x - 30, y - 28, 60, 58, action, 0, round(x, y, 23));
 }
 }  // namespace
+
+bool artworkFading() { return fadeStarted != 0; }
 
 bool connected() {
   return connectionStatus() == Connection::Synced && model && millis() - model->sampled < 8000;
@@ -78,83 +90,83 @@ bool controlOnline(const Player& p) {
   return connected();
 }
 
-void roundButton(const Player& p, int x, int y, int r, Icon shape, Control action,
-                 int value, bool primary, bool showDisabled) {
-  const bool supported = p.controls & action;
-  if (!supported && !showDisabled) return;
-  const bool enabled = supported && controlOnline(p);
+void transport(const Player& p, bool showDisabled) {
+  constexpr int y = 207;
+  const bool separatePause = (p.controls & Play) && (p.controls & Pause);
+  if (separatePause) bareButton(p, 98, y, Icon::Pause, Pause, false);
+  else bareButton(p, 98, y, Icon::Previous, Previous, showDisabled);
+  bareButton(p, 222, y, Icon::Next, Next, showDisabled);
+
   const bool fromSpotify = p.kind == "spotify";
-  const bool busy = fromSpotify ? spotifyPending : pending;
-  const bool liked = fromSpotify && action == Like && spotify->savedKnown && spotify->saved;
-  if (action == Previous || action == Next) {
-    if (trackChangePending(p, action)) {
-      canvas.fillSmoothCircle(x, y, r, Ice);
-      for (int dx = -6; dx <= 6; dx += 6) canvas.fillSmoothCircle(x + dx, y, 1.5f, Base);
-      return;
-    }
-    if (busy) {
-      canvas.fillSmoothCircle(x, y, r, Panel);
-      icon(shape, x, y, Dim);
-      return;
-    }
+  if (p.controls & Like) {
+    const bool liked = fromSpotify && spotify->savedKnown && spotify->saved;
+    icon(liked ? Icon::HeartFilled : Icon::Heart, 284, y, liked ? Green : White, controlOnline(p) ? 255 : 88);
+    controlHit(p, 254, y - 28, 66, 60, Like, 0, round(284, y, 23));
   }
-  // A pending command dims the primary button unless its result is already shown.
-  const uint32_t color = primary ? (busy && !expecting(p) ? Muted : fromSpotify ? Green : Ice) : liked ? Green : Button;
-  canvas.fillSmoothCircle(x, y, r, enabled ? color : Panel);
-  icon(shape, x, y, enabled ? (primary || liked ? Base : White) : Dim, primary);
-  const int hitRadius = std::max(r, 18);
-  controlHit(p, x - hitRadius, y - hitRadius, hitRadius * 2 + 1, hitRadius * 2 + 1, action, value);
+
+  const bool pausing = (p.controls & Pause) && !separatePause;
+  const Control action = pausing ? Pause : Play;
+  const bool usable = (p.controls & action) && controlOnline(p);
+  if (!(p.controls & action)) return;
+  // A pending command dims the button unless its result is already shown.
+  const bool busy = (fromSpotify ? spotifyPending : pending) && !expecting(p);
+  circle(160, y, 28, usable ? busy ? Muted : White : Button);
+  icon(pausing ? Icon::Pause : Icon::Play, 160, y, usable ? Base : Dim);
+  controlHit(p, 128, y - 31, 64, 64, action, 0, round(160, y, 28));
 }
 
-void playButton(const Player& p, int x, int y, int radius) {
-  const bool pausing = (p.controls & Pause) && !(p.controls & Play);
-  roundButton(p, x, y, radius, pausing ? Icon::Pause : Icon::Play, pausing ? Pause : Play, 0, true);
-}
-
-void volumeButtons(const Player& p, int top, bool translucent) {
-  constexpr int left = 120, width = 188, height = 44, buttonWidth = 48;
-  const int y = top + height / 2;
-  if (translucent) glass(left, top, width, height, 12);
-  else canvas.fillSmoothRoundRect(left, top, width, height, 12, Panel);
+// Mute, less, the level, and more, spread over the width.
+void volumeButtons(const Player& p, int x, int y, int width, int height, uint32_t color) {
+  const int middleY = y + height / 2, side = std::min(54, width / 4);
+  shape(x, y, width, height, height / 2, color);
+  int left = x;
+  const auto put = [&](Icon shape, int from, Control action, int value) {
+    icon(shape, from + side / 2, middleY, White, controlOnline(p) ? 255 : 88);
+    controlHit(p, from, y - 4, side, height + 8, action, value, round(from + side / 2, middleY, height / 2 - 2));
+  };
   if (p.controls & Mute) {
-    icon(p.muted ? Icon::Silent : Icon::Sound, left + buttonWidth / 2, y, White);
-    controlHit(p, left, top, buttonWidth, height, Mute, !p.muted);
+    put(p.muted ? Icon::SpeakerOff : Icon::Speaker, left, Mute, !p.muted);
+    left += side;
   }
-  if (p.controls & Volume) {
-    const int minus = left + ((p.controls & Mute) ? buttonWidth : 0);
-    const int plus = left + width - buttonWidth;
-    stroke(minus + 16, y, minus + 32, y, White, 1.4f);
-    stroke(plus + 16, y, plus + 32, y, White, 1.4f);
-    stroke(plus + 24, y - 8, plus + 24, y + 8, White, 1.4f);
-    controlHit(p, minus, top, buttonWidth, height, Volume, std::max(0, p.volume - 5));
-    controlHit(p, plus, top, buttonWidth, height, Volume, std::min(100, p.volume + 5));
-    if (p.volume >= 0) center(String(p.volume) + "%", (minus + buttonWidth + plus) / 2, y - 9, label(), White);
-  }
+  if (!(p.controls & Volume)) return;
+  const int more = x + width - side;
+  put(Icon::Minus, left, Volume, std::max(0, p.volume - 5));
+  put(Icon::Plus, more, Volume, std::min(100, p.volume + 5));
+  if (p.volume < 0) return;
+  const int centerX = (left + side + more) / 2, bar = std::min(64, more - left - side - 4);
+  center(String(p.volume) + "%", centerX, middle(Body, middleY - 4), Body, p.muted ? Dim : White);
+  progressBar(centerX - bar / 2, middleY + 10.5f, bar, p.volume / 100.0f, 3, p.muted ? Dim : White);
 }
 
 void timeline(const Player& p) {
-  constexpr int y = 166;
+  constexpr int y = ProgressMiddle;
+  const int baseline = middle(Caption, y);
   const uint32_t sampled = p.kind == "spotify" ? spotify->sampled : model->sampled;
-  const int added = (p.state == "playing" && controlOnline(p)) ? (millis() - sampled) / 1000 : 0;
+  const float added = p.state == "playing" && controlOnline(p) ? (millis() - sampled) / 1000.0f : 0;
+  const String about = p.positionEstimated ? "~" : "";
   if (p.duration <= 0) {
-    if (p.position >= 0) text((p.positionEstimated ? "~" : "") + timeText(p.position + added),
-                              15, 158, 70, &fonts::DejaVu12, Muted);
+    if (p.position >= 0) text(about + timeText(p.position + int(added)), 14, baseline, 90, Caption, Muted);
     return;
   }
-  stroke(ProgressLeft, y, ProgressLeft + ProgressWidth, y, Button, 2);
   if (p.position < 0) {
-    text("--:--", 15, 158, 49, &fonts::DejaVu12, Muted);
-    right(timeText(p.duration), 307, 158, &fonts::DejaVu12, Muted);
-  } else {
-    const int position = std::clamp(p.position + added, 0, p.duration);
-    const int length = lroundf(ProgressWidth * (float(position) / p.duration));
-    const uint32_t color = p.positionEstimated ? Muted : Ice;
-    if (length) stroke(ProgressLeft, y, ProgressLeft + length, y, color, 2);
-    canvas.fillSmoothCircle(ProgressLeft + length, y, 4, color);
-    text((p.positionEstimated ? "~" : "") + timeText(position), 15, 158, 49, &fonts::DejaVu12, color);
-    right("-" + timeText(p.duration - position), 307, 158, &fonts::DejaVu12, White);
-    controlHit(p, ProgressLeft - 7, y - 11, ProgressWidth + 15, 19, Seek);
+    progressBar(ProgressLeft, y, ProgressWidth, 0, 4, White);
+    text("--:--", 14, baseline, 48, Caption, Muted);
+    right(timeText(p.duration), 306, baseline, Caption, Muted);
+    return;
   }
+  const bool scrubbing = scrubPosition >= 0 && (p.controls & Seek);
+  const float exact = scrubbing ? scrubPosition : std::clamp(p.position + added, 0.0f, float(p.duration));
+  const int position = exact;
+  const float fraction = exact / p.duration;
+  const uint32_t color = p.positionEstimated && !scrubbing ? Muted : White;
+  progressBar(ProgressLeft, y, ProgressWidth, fraction, scrubbing ? 6 : 4, color);
+  // The handle marks a bar that can be dragged.
+  if ((p.controls & Seek) && controlOnline(p)) {
+    circle(ProgressLeft + ProgressWidth * fraction, y, scrubbing ? 9 : 5, color);
+    controlHit(p, ProgressLeft - 14, y - 15, ProgressWidth + 28, 27, Seek);
+  }
+  text((scrubbing ? "" : about) + timeText(position), 14, baseline, 48, Caption, scrubbing ? White : Muted);
+  right("-" + timeText(p.duration - position), 306, baseline, Caption, Muted);
 }
 
 bool spotifySource(const Player& p) {
@@ -198,92 +210,70 @@ const Player* spotifyRenderer() {
   return match;
 }
 
-void full(const Player& p, const Player& playback, const Player* volumePanel) {
-  const bool art = drawBackdrop(p);
+void full(const Player& p, const Player& playback, bool preview) {
+  drawBackdrop(p, preview);
 
-  const String title = spotifySource(p) && playback.title.isEmpty() ? "Now playing" : track(playback);
+  const bool idle = p.state == "idle" && playback.title.isEmpty();
+  const String title = idle ? "Nothing playing" : playback.title.isEmpty() && spotifySource(p) ? "Now playing" : track(playback);
   String source = p.source == title || spotifySource(p) ? "" : p.source;
   if (p.state == "buffering" || p.state == "live") {
-    if (!source.isEmpty()) source += " / ";
+    if (!source.isEmpty()) source += " · ";
     source += stateLabel(p);
   }
-  if (!source.isEmpty()) {
-    const int width = volumePanel ? 96 : 279;
-    if (art) glass(11, 39, std::min(width, int(textWidth(source, &fonts::DejaVu12))) + 14, 26, 8);
-    text(source, 18, 44, width, &fonts::DejaVu12, White);
-  }
-  const int detailY = titleLines(title);
-  if (!playback.detail.isEmpty()) text(playback.detail, 17, detailY, 288, label(), Muted);
-  if (p.state == "idle") text("Waiting for playback", 17, 130, 285, label(), Muted);
-
-  if ((playback.controls & Play) && (playback.controls & Pause)) {
-    roundButton(playback, 98, 207, 22, Icon::Pause, Pause);
-  } else {
-    roundButton(playback, 98, 207, 22, Icon::Back, Previous, 0, false, spotifySource(p));
-  }
-  playButton(playback, 160, 207, 29);
-  roundButton(playback, 222, 207, 22, Icon::Forward, Next, 0, false, spotifySource(p));
-  roundButton(playback, 284, 207, 22, Icon::Heart, Like);
+  if (!source.isEmpty()) statusPill(source, White);
+  const String detail = idle ? "Play something on this speaker" : playback.detail;
+  titleLines(title, detail.isEmpty() ? 146 : 126, 292);
+  text(detail, 14, 148, 292, Body, Muted);
+  transport(playback, spotifySource(p));
   timeline(playback);
-  if (volumePanel) {
-    // An opaque popover with an outline, drawn last so it sits above the title.
-    canvas.fillSmoothRoundRect(119, 41, 190, 46, 13, Button);
-    volumeButtons(*volumePanel, 42, false);
-  }
 }
 
 void empty() {
-  const char* title = "No devices found";
-  const char* detail = "Turn on a Cast or DLNA device.";
+  drawPlain();
   switch (connectionStatus()) {
     case Connection::Setup:
-      // The whole screen opens Wi-Fi setup.
-      title = "Set up Wi-Fi"; detail = "Tap to choose a network.";
-      localHit(0, 45, W, 135, Local::SettingsPage, int(SettingsScreen::WifiScan));
+      notice(Icon::Wifi, "Set up Wi-Fi", "Connect to find your speakers");
+      button(80, 184, 160, 40, "Choose network", White, Base, Local::SettingsPage, int(SettingsScreen::WifiScan), 8);
       break;
-    case Connection::Wifi:
-      title = "Joining Wi-Fi"; detail = "Trying saved networks."; break;
-    case Connection::Error:
-      title = "Network unavailable"; detail = "Restart the display."; break;
-    case Connection::Synced: break;
+    case Connection::Wifi: notice(Icon::Wifi, "Joining Wi-Fi", "Trying your saved networks"); break;
+    case Connection::Error: notice(Icon::Wifi, "Network unavailable", "Restart the display"); break;
+    case Connection::Synced: notice(Icon::SpeakerBox, "No speakers found", "Turn on a Cast or DLNA speaker"); break;
   }
-  canvas.fillSmoothCircle(160, 82, 22, Panel);
-  icon(Icon::Note, 160, 82, Ice);
-  center(title, 160, 117, headline(), White);
-  center(detail, 160, 151, label(), Muted);
 }
 
-// Wi-Fi and receiver name on the left; switcher, Spotify, volume and settings on the right.
+// Wi-Fi and the receiver's name on the left; Spotify, volume, and settings on the right. Open volume
+// controls take the place of the name, so they never cover the track.
 void topBar(const Player* local, const Player* volumePlayer, bool volumeOpen) {
-  wifiBars(14, 30);
-  int right = TopBarRight;
+  constexpr int y = HeaderMiddle;
+  icon(Icon::Gear, 298, y, White);
+  localHit(279, 0, 41, HeaderBottom, Local::OpenSettings, 0, round(298, y, 18));
+  int right = 279;
   if (volumePlayer) {
-    volumeButton(*volumePlayer, right - 34, volumeOpen);
-    right -= 38;
+    if (volumeOpen) circle(260, y, 18, White);
+    icon(volumePlayer->muted ? Icon::SpeakerOff : Icon::Speaker, 260, y, volumeOpen ? Base : White);
+    localHit(241, 0, 38, HeaderBottom, Local::VolumeToggle, 0, round(260, y, 18));
+    right = 241;
   }
-  spotifyLogo(right - 14, 23);
-  localHit(right - 31, 0, 33, 39, Local::Spotify);
-  right = switcher(right - 32);
-  if (local) text(local->name, 35, 15, right - 37, label(), Ice);
-}
+  if (volumeOpen) {
+    volumeButtons(*volumePlayer, 6, 2, 230, 40, Button);
+    return;
+  }
+  icon(Icon::Spotify, right - 19, y, SpotifyGreen);
+  localHit(right - 38, 0, 38, HeaderBottom, Local::Spotify, 0, round(right - 19, y, 18));
+  right -= 42;
 
-void settingsShortcut() {
-  constexpr int x = 290, y = 23;
-  canvas.fillSmoothRoundRect(272, 9, 36, 29, 10, Button);
-  for (int tooth = 0; tooth < 8; ++tooth) {
-    const float angle = tooth * PI / 4;
-    const float dx = cosf(angle), dy = sinf(angle);
-    stroke(x + lroundf(dx * 7), y + lroundf(dy * 7),
-           x + lroundf(dx * 10), y + lroundf(dy * 10), Ice, 1.5f);
+  const bool several = devices.size() > 1;
+  signalBars(14, several ? 25 : 29, wifiRssi());
+  if (!local) return;
+  text(local->name, 37, middle(Body, several ? 18 : y), right - 37, Body, White);
+  if (several) {
+    pageDots(37, 34);
+    localHit(0, 0, right, HeaderBottom, Local::NextDevice, 0, {4, 3, right - 6, 38, 12});
   }
-  canvas.fillSmoothCircle(x, y, 8, Ice);
-  canvas.fillSmoothCircle(x, y, 4, Button);
-  localHit(270, 0, 50, 39, Local::OpenSettings);
 }
 
 void searchShortcut() {
-  canvas.fillSmoothCircle(36, 207, 22, Button);
-  searchGlyph(36, 207, Ice);
-  localHit(11, 182, 50, 50, Local::SearchOpen);
+  icon(Icon::Search, 36, 207, White);
+  localHit(0, 179, 66, 61, Local::SearchOpen, 0, round(36, 207, 23));
 }
 }  // namespace ui

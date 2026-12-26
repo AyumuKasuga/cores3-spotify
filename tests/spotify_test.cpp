@@ -102,18 +102,23 @@ TEST(devices_skip_restricted_entries_and_sort_by_name) {
 
 TEST(library_pages_keep_only_valid_uris) {
   const auto data = json(R"({"next": "https://api.spotify.com/v1/me/tracks?offset=4", "items": [
-    {"track": {"uri": "spotify:track:4uLU6hMCjMI75M1A2tKUQC", "name": "So What", "artists": [{"name": "Miles Davis"}]}},
+    {"track": {"uri": "spotify:track:4uLU6hMCjMI75M1A2tKUQC", "name": "So What", "artists": [{"name": "Miles Davis"}],
+      "album": {"images": [{"url": "large"}, {"url": "small"}]}}},
     {"track": {"uri": "spotify:local:abc", "name": "Local file"}}
   ]})");
   std::vector<SpotifyItem> items;
   CHECK(parseLibrary(data.as<JsonVariantConst>(), false, items));
   CHECK(items.size() == 1);
   CHECK_TEXT(items[0].subtitle, "Miles Davis");
+  CHECK_TEXT(items[0].artUrl, "small");
   const auto playlists = json(R"({"next": null, "items": [
-    {"uri": "spotify:playlist:37i9dQZF1DXbITWG1ZJKYt", "name": "Jazz Classics"}]})");
+    {"uri": "spotify:playlist:37i9dQZF1DXbITWG1ZJKYt", "name": "Jazz Classics", "images": [{"url": "cover"}]},
+    {"uri": "spotify:playlist:37i9dQZF1DXbITWG1ZJKYu", "name": "Empty", "images": null}]})");
   items.clear();
   CHECK(!parseLibrary(playlists.as<JsonVariantConst>(), true, items));
   CHECK_TEXT(items[0].name, "Jazz Classics");
+  CHECK_TEXT(items[0].artUrl, "cover");
+  CHECK_TEXT(items[1].artUrl, "");
 }
 
 TEST(search_ranks_and_deduplicates_results) {

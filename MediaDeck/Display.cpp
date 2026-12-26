@@ -22,6 +22,8 @@ bool showingSpotify = false, showingSettings = false;
 SpotifyPage spotifyTab = SpotifyPage::NowPlaying;
 String openSpotifyLink;
 uint32_t volumeOpenUntil = 0;
+int scrubPosition = -1;
+M5Canvas canvas(&M5.Display);
 String searchText, searchDraft;
 bool searchEditing = false, searchBusy = false, searchVoice = false;
 Keyboard searchKeys;
@@ -31,31 +33,54 @@ int searchScroll = 0;
 namespace {
 PlaybackStandby standby;
 ChimeCues chimeCues;
-bool displayAsleep = false, wakingTouch = false;
+bool displayAsleep = false;
 SpotifyOutputs lastOutputs = SpotifyOutputs::Unknown;
-bool searchDragging = false, searchDragged = false;
-// A horizontal drag on the main screen: the page follows the finger and reveals the next receiver.
-M5Canvas stage(&M5.Display);
-bool stageReady = false, swipeTracking = false;
-int swipeOffset = 0;
-int searchDragStart = 0, searchDragOrigin = 0;
+
+// What the panel shows. Only the pixels that differ from it are sent, which takes a few milliseconds
+// instead of 34 for the whole screen.
+M5Canvas shown(&M5.Display);
+bool shownStale = true;
+
+// What the finger is doing. A touch starts as a press and can turn into a drag.
+enum class Grip { None, Waking, Press, Scrub, Brightness, Scroll, Swipe };
+struct Touch {
+  bool down = false, began = false, ended = false;
+  int x = 0, y = 0, startX = 0, startY = 0;
+};
+Grip grip = Grip::None;
+Touch finger;
+// The highlight stays on the pressed control until the finger lifts or wanders off.
+bool pressing = false, repeated = false;
+uint32_t repeatAt = 0;
+int scrollOrigin = 0;
+// The track that a seek started on. If another one begins under the finger, the seek is dropped.
+String scrubTitle;
+int scrubDuration = 0;
+constexpr int DragStart = 12, TapReach = 18, SwipeCommit = 48;
+constexpr uint32_t SettleMs = 190;
+
+// Swiping between receivers: the current page and its neighbor follow the finger, then glide to rest.
+uint16_t* neighborPixels = nullptr;
+String neighborId;
+int swipeOffset = 0, settleFrom = 0, settleTo = 0;
+uint32_t settleStarted = 0;
 VoiceStatus lastVoiceStatus = VoiceStatus::Idle;
 String focus;
-uint32_t drawn = 0;
+uint32_t drawn = 0, frames = 0;
 #ifdef MEDIADECK_DIAGNOSTICS
-uint32_t longestPass = 0;
+uint32_t longestPass = 0, drawMicros = 0, showMicros = 0;
+Touch simulated;
+bool simulating = false;
 #endif
 SpotifyResult lastSpotifyResult = SpotifyResult::None;
 
-// A short status pill when Spotify-backed controls on the main screen are waiting on Spotify.
+// A short status when Spotify-backed controls on the main screen are waiting on Spotify.
 void spotifyNotice(const SpotifyFrame& view) {
   if (view.status == SpotifyStatus::Ready || view.status == SpotifyStatus::Loading) return;
   String note = spotifyNote(view.status);
   const int32_t wait = view.retryAt ? int32_t(view.retryAt - millis()) : 0;
   if (wait > 0) note += " " + timeText((wait + 999) / 1000);
-  const int width = std::min(279, int(textWidth(note, &fonts::DejaVu12)) + 14);
-  glass(11, 39, width, 26, 8);
-  text(note, 18, 44, 265, &fonts::DejaVu12, Gold);
+  statusPill(note, Gold);
 }
 Connection lastConnection = Connection::Setup;
 
@@ -71,46 +96,83 @@ bool playing(const Player& player) {
   return player.state == "playing" || player.state == "live" || player.state == "buffering";
 }
 
-// Draws the page dots and the name of the receiver the drag reveals.
-void drawSwipe(int offset) {
-  stage.fillScreen(Base);
-  canvas.pushSprite(&stage, offset, 0);
-  const size_t count = devices.size();
-  const size_t next = (selected + count + (offset < 0 ? 1 : -1)) % count;
-  const int strip = abs(offset);
-  const int left = offset < 0 ? W - strip : 0;
-  stage.setFont(label());
-  stage.setTextColor(Ice);
-  stage.setTextDatum(middle_center);
-  if (strip > 40) {
-    stage.drawString(fitText(devices[next]->name, strip - 16, label()), left + strip / 2, H / 2 - 12);
-    const int cx = left + strip / 2, cy = H / 2 + 14, d = offset < 0 ? 1 : -1;
-    stage.drawWideLine(cx - 3 * d, cy - 6, cx + 3 * d, cy, 1.2f, Ice);
-    stage.drawWideLine(cx + 3 * d, cy, cx - 3 * d, cy + 6, 1.2f, Ice);
+uint16_t* pixelsOf(M5Canvas& page) { return static_cast<uint16_t*>(page.getBuffer()); }
+
+void push(int left, int top, int right, int bottom) {
+  M5.Display.setClipRect(left, top, right - left, bottom - top);
+  shown.pushSprite(0, 0);
+  M5.Display.clearClipRect();
+}
+
+// Sends the rows that changed, each run of them no wider than its changes.
+void presentChanges() {
+  const uint16_t* page = pixelsOf(canvas);
+  uint16_t* panel = pixelsOf(shown);
+  int runTop = -1, left = W, right = 0;
+  const auto flush = [&](int bottom) {
+    if (runTop >= 0) push(left, runTop, right, bottom);
+    runTop = -1;
+    left = W;
+    right = 0;
+  };
+  for (int y = 0; y < H; ++y, page += W, panel += W) {
+    if (!shownStale && !memcmp(page, panel, W * 2)) {
+      flush(y);
+      continue;
+    }
+    int first = 0, last = W;
+    if (!shownStale) {
+      while (page[first] == panel[first]) ++first;
+      while (page[last - 1] == panel[last - 1]) --last;
+    }
+    memcpy(panel + first, page + first, (last - first) * 2);
+    if (runTop < 0) runTop = y;
+    left = std::min(left, first);
+    right = std::max(right, last);
   }
-  stage.setTextDatum(top_left);
-  // One dot per receiver, the current one highlighted and the target outlined.
-  const int spacing = 12, first = W / 2 - int(count - 1) * spacing / 2;
-  stage.fillSmoothRoundRect(first - 12, H - 19, int(count - 1) * spacing + 24, 14, 7, Panel);
-  for (size_t i = 0; i < count; ++i) {
-    const int x = first + int(i) * spacing;
-    if (i == selected) stage.fillSmoothCircle(x, H - 12, 3, White);
-    else if (i == next && strip >= 44) stage.fillSmoothCircle(x, H - 12, 3, Ice);
-    else stage.fillSmoothCircle(x, H - 12, 2, Dim);
-  }
+  flush(H);
+  shownStale = false;
+}
+
+// Sends both pages of a swipe directly, each to its part of the panel.
+void presentSwipe() {
+  const auto send = [](const uint16_t* pixels, int x) {
+    M5.Display.pushImage(x, 0, W, H, reinterpret_cast<const lgfx::swap565_t*>(pixels));
+  };
+  send(pixelsOf(canvas), swipeOffset);
+  send(neighborPixels, swipeOffset + (swipeOffset < 0 ? W : -W));
+  shownStale = true;
 }
 
 void present() {
-  if (stageReady && swipeOffset) {
-    drawSwipe(swipeOffset);
-    stage.pushSprite(0, 0);
-  } else {
-    canvas.pushSprite(0, 0);
-  }
+#ifdef MEDIADECK_DIAGNOSTICS
+  const uint32_t started = micros();
+#endif
+  if (swipeOffset) presentSwipe();
+  else presentChanges();
+#ifdef MEDIADECK_DIAGNOSTICS
+  showMicros = micros() - started;
+#endif
+}
+
+const Hit* hitAt(int x, int y) {
+  const auto hit = std::find_if(hits.begin(), hits.end(), [&](const Hit& hit) { return hit.holds(x, y); });
+  return hit == hits.end() ? nullptr : &*hit;
+}
+
+// Lights up the control under the finger. Light controls get darker instead.
+void drawPress() {
+  if (!pressing) return;
+  const Hit* hit = hitAt(finger.startX, finger.startY);
+  if (!hit || !hit->look.w) return;
+  const Look& look = hit->look;
+  const uint16_t sample = __builtin_bswap16(paintBuffer()[(look.y + 3) * W + look.x + look.w / 2]);
+  const bool light = (sample >> 5 & 63) > 38;
+  shape(look.x, look.y, look.w, look.h, look.radius, light ? Base : White, light ? 72 : 52);
 }
 
 bool swipeAllowed() {
-  return !displayAsleep && !showingSettings && !showingSpotify && devices.size() >= 2 && connected();
+  return !displayAsleep && !showingSettings && !showingSpotify && devices.size() >= 2 && connected() && neighborPixels;
 }
 
 #ifdef MEDIADECK_DIAGNOSTICS
@@ -118,7 +180,46 @@ bool swipeAllowed() {
 std::vector<Player> demoPlayers;
 #endif
 
+// Spotify's own playback data when the receiver is playing the same thing, since it has more controls.
+const Player* playbackOf(const Player* local) {
+  const bool same = local && spotifySource(*local) && local->active() && local == spotifyRenderer() &&
+                    !spotify->player.title.isEmpty() &&
+                    (local->title.isEmpty() || sameSpotifyTrack(*local, spotify->player));
+  return same ? &spotify->player : local;
+}
+
+// The page of one receiver. A preview is the neighbor that a swipe reveals.
+void drawHome(const Player* local, bool preview) {
+  const Player* playback = playbackOf(local);
+  const Player* volumePlayer = local && (local->controls & (Volume | Mute)) ? local : playback;
+  if (volumePlayer && !(volumePlayer->controls & (Volume | Mute))) volumePlayer = nullptr;
+  const bool volumeOpen = !preview && volumePlayer && int32_t(volumeOpenUntil - millis()) > 0;
+  if (local) full(*local, *playback, preview);
+  else empty();
+  topBar(local, volumePlayer, volumeOpen);
+  if (connectionStatus() == Connection::Synced) searchShortcut();
+  if (spotify && playback == &spotify->player) spotifyNotice(*spotify);
+}
+
+// Draws the neighbor that the drag reveals. Its touch areas are dropped.
+void drawNeighbor() {
+  if (!swipeOffset || devices.size() < 2) return;
+  const size_t count = devices.size(), current = selected;
+  selected = (current + count + (swipeOffset < 0 ? 1 : -1)) % count;
+  neighborId = devices[selected]->id;
+  std::vector<Hit> kept;
+  kept.swap(hits);
+  paintInto(neighborPixels);
+  drawHome(devices[selected], true);
+  paintInto(pixelsOf(canvas));
+  hits.swap(kept);
+  selected = current;
+}
+
 void render() {
+#ifdef MEDIADECK_DIAGNOSTICS
+  const uint32_t started = micros();
+#endif
   hits.clear();
   devices.clear();
   if (model) for (const Player& p : model->players) {
@@ -173,6 +274,7 @@ void render() {
       M5.Display.sleep();
     } else {
       M5.Display.wakeup();
+      shownStale = true;
       if (online && !local && lastOutputs == SpotifyOutputs::Available && !showingSpotify && !showingSettings &&
           spotifyOpen(SpotifyPage::Devices)) {
         showingSpotify = true;
@@ -185,44 +287,29 @@ void render() {
     drawn = millis();
     return;
   }
-  canvas.fillScreen(Base);
-  if (showingSettings) {
-    settingsView();
-    present();
-    drawn = millis();
-    return;
+  if (showingSettings || showingSpotify) {
+    clear(Base);
+    if (showingSettings) {
+      settingsView();
+    } else {
+      spotifyView(spotifyRenderer());
+      drawToast(searchShowing() ? 220 : 160);
+    }
+  } else {
+    drawHome(local, false);
+    if (!drawToast() && !devices.empty() && !connected()) {
+      showToast(connectionStatus() == Connection::Wifi ? "Wi-Fi disconnected" : "Network unavailable", Gold, 1500);
+      drawToast();
+    }
+    drawNeighbor();
   }
-  const Player* renderer = spotifyRenderer();
-  if (showingSpotify) {
-    spotifyView(renderer);
-    drawToast();
-    present();
-    drawn = millis();
-    return;
-  }
-
-  const Player* playback = local;
-  if (local && localSpotify && local == renderer && !spotify->player.title.isEmpty() &&
-      (local->title.isEmpty() || sameSpotifyTrack(*local, spotify->player))) {
-    playback = &spotify->player;
-  }
-  const Player* volumePlayer = local && (local->controls & (Volume | Mute)) ? local : playback;
-  if (volumePlayer && !(volumePlayer->controls & (Volume | Mute))) volumePlayer = nullptr;
-  const bool volumeOpen = volumePlayer && int32_t(volumeOpenUntil - millis()) > 0;
-  if (!local) empty();
-  else full(*local, *playback, volumeOpen ? volumePlayer : nullptr);
-  topBar(local, volumePlayer, volumeOpen);
-  settingsShortcut();
-  searchShortcut();
-
-  if (spotify && playback == &spotify->player) spotifyNotice(*spotify);
-  if (!drawToast(143) && !devices.empty() && !connected()) {
-    const char* message = connectionStatus() == Connection::Wifi ? "Wi-Fi disconnected" : "Network unavailable";
-    canvas.fillSmoothRoundRect(72, 143, 176, 26, 9, Button);
-    center(message, 160, 149, label(), Gold);
-  }
+  drawPress();
+#ifdef MEDIADECK_DIAGNOSTICS
+  drawMicros = micros() - started;
+#endif
   present();
   drawn = millis();
+  ++frames;
 }
 
 void changeDevice(int direction) {
@@ -239,10 +326,11 @@ void tap(int x, int y) {
     render();
     return;
   }
-  for (const Hit& hit : hits) {
-    if (x < hit.x || y < hit.y || x >= hit.x + hit.w || y >= hit.y + hit.h) continue;
-    if (hit.local == Local::PreviousDevice || hit.local == Local::NextDevice) {
-      changeDevice(hit.local == Local::NextDevice ? 1 : -1);
+  if (const Hit* found = hitAt(x, y)) {
+    // Copied, because handling it can redraw the page and its touch areas.
+    const Hit hit = *found;
+    if (hit.local == Local::NextDevice) {
+      changeDevice(1);
     } else if (hit.local != Local::None) {
       const auto action = hit.local;
       const int index = hit.value;
@@ -283,31 +371,192 @@ void tap(int x, int y) {
       }
       render();
     } else if (hit.player->kind == "spotify" ? controlOnline(*hit.player) : connected()) {
-      int value = hit.value;
-      if (hit.control == Seek) {
-        value = lroundf(hit.player->duration * std::clamp(float(x - ProgressLeft) / ProgressWidth, 0.0f, 1.0f));
-      }
-      // Each volume or mute tap keeps the popover open a little longer.
+      // Each volume or mute tap keeps the controls open a little longer.
       if (hit.control == Volume || hit.control == Mute) volumeOpenUntil = millis() + VolumeOpenMs;
-      if (sendControl(*hit.player, hit.control, value)) render();
+      if (sendControl(*hit.player, hit.control, hit.value)) render();
     }
-    return;
   }
 }
 
-void gesture(int startX, int startY, int endX, int endY) {
-  const int dx = endX - startX;
-  const int dy = endY - startY;
-  if (showingSettings && brightnessHit(startX, startY)) {
-    slideBrightness(endX);
+// The progress bar under a finger, or nullptr.
+const Player* seekable(int x, int y) {
+  const Hit* hit = hitAt(x, y);
+  return hit && hit->player && hit->control == Seek ? hit->player : nullptr;
+}
+
+bool sameScrub(const Player* player) {
+  return player && player->title == scrubTitle && int(player->duration) == scrubDuration;
+}
+
+int scrubAt(const Player& player, int x) {
+  return lroundf(player.duration * std::clamp(float(x - ProgressLeft) / ProgressWidth, 0.0f, 1.0f));
+}
+
+// Volume and Delete repeat while they are held.
+bool repeats(const Hit* hit) {
+  return hit && ((hit->player && hit->control == Volume) ||
+                 ((hit->local == Local::SearchKey || hit->local == Local::WifiKey) && hit->value == KeyDelete));
+}
+
+bool turnPage(int direction) {
+  if (!showingSpotify || !spotify || spotifyPending || spotify->page != spotifyTab || searchShowing() ||
+      spotifyTab == SpotifyPage::NowPlaying || !openSpotifyLink.isEmpty()) return false;
+  if (direction > 0 ? !spotify->more : spotify->offset <= 0) return false;
+  const int offset = std::max(0, spotify->offset + direction * 4);
+  spotify.reset();
+  spotifyOpen(spotifyTab, offset);
+  return true;
+}
+
+// Artwork fading in, and the countdown around the microphone.
+bool animating() {
+  if (displayAsleep || settleStarted) return false;
+  if (searchShowing() && voiceStatus() == VoiceStatus::Recording) return millis() - drawn >= 60;
+  return !showingSpotify && !showingSettings && artworkFading();
+}
+
+void finishSettling() {
+  settleStarted = 0;
+  if (settleTo) {
+    focus = neighborId;
+    volumeOpenUntil = 0;
+  }
+  swipeOffset = 0;
+  render();
+}
+
+void touchBegan() {
+  standby.reset();
+  if (settleStarted) finishSettling();
+  pressing = repeated = false;
+  scrubPosition = -1;
+  if (displayAsleep) {
+    grip = Grip::Waking;
+    render();
+  } else if (brightnessHit(finger.startX, finger.startY)) {
+    grip = Grip::Brightness;
+    if (slideBrightness(finger.x)) render();
+  } else if (const Player* player = seekable(finger.startX, finger.startY)) {
+    grip = Grip::Scrub;
+    scrubTitle = player->title;
+    scrubDuration = player->duration;
+    scrubPosition = scrubAt(*player, finger.x);
+    render();
+  } else {
+    grip = Grip::Press;
+    pressing = true;
+    repeatAt = millis() + 450;
+    if (const Hit* hit = hitAt(finger.startX, finger.startY); hit && hit->look.w) render();
+  }
+}
+
+void touchMoved() {
+  const int dx = finger.x - finger.startX, dy = finger.y - finger.startY;
+  standby.reset();
+  if (grip == Grip::Press) {
+    if (pressing && repeats(hitAt(finger.startX, finger.startY)) && int32_t(millis() - repeatAt) >= 0) {
+      const Hit* hit = hitAt(finger.startX, finger.startY);
+      repeatAt = millis() + (hit->player ? 260 : 110);
+      repeated = true;
+      tap(finger.startX, finger.startY);
+    }
+    if (abs(dx) <= DragStart && abs(dy) <= DragStart) return;
+    if (searchShowing() && !searchEditing && !voiceBusy() && finger.startY >= SearchTop && abs(dy) > abs(dx)) {
+      grip = Grip::Scroll;
+      scrollOrigin = searchScroll + dy;
+    } else if (swipeAllowed() && abs(dx) > abs(dy) * 3 / 2 && !repeated) {
+      grip = Grip::Swipe;
+    } else if (abs(dx) > TapReach || abs(dy) > TapReach) {
+      if (pressing) {
+        pressing = false;
+        render();
+      }
+      return;
+    } else {
+      return;
+    }
+    pressing = false;
+    if (grip == Grip::Scroll) render();
+  }
+  if (grip == Grip::Swipe) {
+    // Starts from where the drag was recognized, so the page doesn't jump.
+    const int offset = std::clamp(dx - (dx < 0 ? -DragStart : DragStart), -W + 1, W - 1);
+    if (offset == swipeOffset || !swipeAllowed()) return;
+    const bool turned = !swipeOffset || (offset < 0) != (swipeOffset < 0);
+    swipeOffset = offset;
+    if (turned) render();
+    else present();
+  } else if (grip == Grip::Scroll) {
+    const int previous = searchScroll;
+    scrollSearch(scrollOrigin, -dy);
+    if (searchScroll != previous) render();
+  } else if (grip == Grip::Brightness) {
+    if (slideBrightness(finger.x)) render();
+  } else if (grip == Grip::Scrub) {
+    const Player* player = seekable(finger.startX, finger.startY);
+    // Pulling the finger away from the bar abandons the seek.
+    const int position = sameScrub(player) && abs(dy) < 60 ? scrubAt(*player, finger.x) : -1;
+    if (position == scrubPosition) return;
+    scrubPosition = position;
+    render();
+  }
+}
+
+void touchEnded() {
+  const int dx = finger.x - finger.startX, dy = finger.y - finger.startY;
+  const Grip held = grip;
+  const uint32_t before = frames;
+  const bool pressed = pressing;
+  grip = Grip::None;
+  pressing = false;
+  if (held == Grip::Swipe) {
+    const bool leave = abs(swipeOffset) >= SwipeCommit && swipeAllowed();
+    settleFrom = swipeOffset;
+    settleTo = !leave ? 0 : swipeOffset < 0 ? -W : W;
+    settleStarted = millis() | 1;
+    if (!swipeOffset) finishSettling();
+  } else if (held == Grip::Scrub) {
+    const Player* player = seekable(finger.startX, finger.startY);
+    const int position = scrubPosition;
+    scrubPosition = -1;
+    if (sameScrub(player) && position >= 0) sendControl(*player, Seek, position);
+    render();
+  } else if (held == Grip::Brightness) {
+    slideBrightness(finger.x);
     saveBrightness();
     render();
-  } else if (!showingSettings && !showingSpotify && abs(dx) >= 44 && abs(dx) > abs(dy) * 2) {
-    changeDevice(dx < 0 ? 1 : -1);
+  } else if (held == Grip::Press) {
+    if (pressed && !repeated && abs(dx) <= TapReach && abs(dy) <= TapReach) tap(finger.startX, finger.startY);
+    else if (abs(dy) >= 40 && abs(dy) > abs(dx)) turnPage(dy < 0 ? 1 : -1);
+    else if (abs(dx) >= 40) turnPage(dx < 0 ? 1 : -1);
+    // Clears the highlight when nothing else redrew the page.
+    if (frames == before && !displayAsleep) render();
   }
-  else if (abs(dx) <= 16 && abs(dy) <= 16) tap(endX, endY);
+}
+
+void handleTouch(const Touch& touch) {
+  finger = touch;
+  if (touch.began) touchBegan();
+  if (touch.down && !touch.began) touchMoved();
+  if (touch.ended) touchEnded();
+}
+
+// Glides the released page to rest, slowing down as it arrives.
+void settle() {
+  if (!settleStarted) return;
+  const float left = 1 - float(millis() - settleStarted) / SettleMs;
+  if (left <= 0 || !swipeAllowed()) {
+    finishSettling();
+    return;
+  }
+  const int offset = settleTo + lroundf((settleFrom - settleTo) * left * left * left);
+  if (offset == swipeOffset || !offset || abs(offset) >= W) return;
+  swipeOffset = offset;
+  present();
 }
 }  // namespace
+
+void showCanvas() { present(); }
 }  // namespace ui
 
 using namespace ui;
@@ -321,10 +570,14 @@ void startDeck() {
   startTlsMemory();
   M5.Display.setRotation(1);
   loadSettings();
-  loadUi();
-  stage.setColorDepth(16);
-  stage.setPsram(true);
-  stageReady = stage.createSprite(W, H) != nullptr;
+  for (M5Canvas* page : {&canvas, &shown}) {
+    page->setColorDepth(16);
+    page->setPsram(true);
+    page->createSprite(W, H);
+  }
+  neighborPixels = static_cast<uint16_t*>(heap_caps_malloc(W * H * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  paintInto(pixelsOf(canvas));
+  hits.reserve(48);
   startArtwork();
   startPictures();
   startNetwork();
@@ -345,56 +598,17 @@ void updateDeck() {
   M5.update();
   pollSerial();
   updateKeepHealthy();
-  const auto touch = M5.Touch.getDetail();
-  if (touch.isPressed()) standby.reset();
-  if (touch.wasPressed()) {
-    wakingTouch = displayAsleep;
-    if (wakingTouch) render();
-    else adjustingBrightness = showingSettings && brightnessHit(touch.x, touch.y);
-    searchDragging = !wakingTouch && searchShowing() && !searchEditing && !voiceBusy() && touch.y >= SearchTop;
-    searchDragged = false;
-    searchDragStart = touch.y;
-    searchDragOrigin = searchScroll;
-    swipeTracking = !wakingTouch && !adjustingBrightness && !searchDragging && swipeAllowed();
-    swipeOffset = 0;
+  const auto detail = M5.Touch.getDetail();
+  Touch touch{detail.isPressed(), detail.wasPressed(), detail.wasReleased(), detail.x, detail.y, detail.base_x, detail.base_y};
+#ifdef MEDIADECK_DIAGNOSTICS
+  if (simulating) {
+    touch = simulated;
+    simulated.began = false;
+    simulating = simulated.down;
   }
-  if (swipeTracking && touch.isPressed() && !touch.wasPressed()) {
-    const int dx = touch.x - touch.base_x, dy = touch.y - touch.base_y;
-    // Start following once the drag is clearly horizontal, then track the finger.
-    const int offset = swipeOffset || (abs(dx) > 12 && abs(dx) > abs(dy) * 3 / 2) ? std::clamp(dx, -W + 40, W - 40) : 0;
-    if (offset != swipeOffset && swipeAllowed()) {
-      swipeOffset = offset;
-      present();
-    }
-  }
-  if (wakingTouch) {
-    if (touch.wasReleased()) wakingTouch = false;
-  } else if (adjustingBrightness) {
-    if (touch.wasReleased()) {
-      adjustingBrightness = false;
-      slideBrightness(touch.x);
-      saveBrightness();
-      render();
-    } else if (touch.isPressed() && slideBrightness(touch.x)) {
-      render();
-    }
-  } else if (searchDragging) {
-    const int distance = searchDragStart - touch.y;
-    searchDragged |= abs(distance) > 8;
-    if (searchDragged) {
-      const int previous = searchScroll;
-      scrollSearch(searchDragOrigin, distance);
-      if (searchScroll != previous) render();
-    } else if (touch.wasReleased()) gesture(touch.base_x, touch.base_y, touch.x, touch.y);
-    if (touch.wasReleased()) searchDragging = false;
-  } else if (touch.wasReleased()) {
-    const bool dragged = swipeOffset != 0;
-    swipeTracking = false;
-    swipeOffset = 0;
-    gesture(touch.base_x, touch.base_y, touch.x, touch.y);
-    // A short drag springs back.
-    if (dragged) render();
-  }
+#endif
+  handleTouch(touch);
+  settle();
   bool changed = takeNewPicture();
   if (const auto currentVoice = voiceStatus(); currentVoice != lastVoiceStatus) {
     lastVoiceStatus = currentVoice;
@@ -449,26 +663,26 @@ void updateDeck() {
     changed = true;
   }
   if (changed) applyExpected();
-  if (changed || connectionStatus() != lastConnection || spotifyOutputs() != lastOutputs || millis() - drawn >= 1000) {
+  if (changed || connectionStatus() != lastConnection || spotifyOutputs() != lastOutputs || millis() - drawn >= 1000 || animating()) {
     lastConnection = connectionStatus();
     render();
   }
   ChimeCues::View cues;
   cues.now = millis();
   cues.asleep = displayAsleep;
-  cues.touched = touch.isPressed() || touch.wasPressed();
+  cues.touched = touch.down || touch.began;
   cues.online = connected();
   cues.receiver = !devices.empty();
   cues.output = lastOutputs == SpotifyOutputs::Available;
   cues.noOutputs = lastOutputs == SpotifyOutputs::Empty;
   playChime(chimeCues.next(cues));
   updateChimes();
-  delay(displayAsleep ? 40 : 8);
+  delay(displayAsleep ? 40 : 4);
 }
 
 void sendDisplayStatus() {
   Serial.printf("OK STATUS %u %u %u %u %s\n", unsigned(connectionStatus()),
-                model ? unsigned(model->players.size()) : 0, unsigned(selected), unsigned(smooth),
+                model ? unsigned(model->players.size()) : 0, unsigned(selected), 1u,
                 devices.empty() ? "" : devices[selected]->id.c_str());
 }
 
@@ -504,6 +718,8 @@ void sendDisplayState() {
 #ifdef MEDIADECK_DIAGNOSTICS
   data["longest_pass_ms"] = longestPass;
   data["picture_ms"] = pictureMs();
+  data["draw_us"] = drawMicros;
+  data["show_us"] = showMicros;
   longestPass = 0;
   if (searchShowing()) {
     auto info = data["search"].to<JsonObject>();
@@ -560,33 +776,44 @@ void sendDisplayState() {
 
 #ifdef MEDIADECK_DIAGNOSTICS
 void simulateDisplayTap(int x, int y) { tap(x, y); }
-void simulateDisplaySwipe(int startX, int endX) { gesture(startX, 100, endX, 100); }
+// Moves a simulated finger through the same code as a real one, or lifts it.
+void simulateDisplayTouch(bool down, int x, int y) {
+  if (!down && !simulating) return;
+  if (!simulating) {
+    simulated = {true, true, false, x, y, x, y};
+  } else if (down) {
+    simulated.x = x;
+    simulated.y = y;
+  } else {
+    simulated.down = false;
+    simulated.ended = true;
+  }
+  simulating = true;
+}
 void simulateDisplayChime(int chime) { playChime(Chime(std::clamp(chime, 0, int(Chime::Trouble)))); }
 void simulateDisplayDemo(int count) {
   demoPlayers.clear();
-  constexpr const char* names[] = {"Kitchen Speaker", "Living Room TV", "Office Display"};
+  // Together they cover seeking, long titles, other scripts, sources, and muting.
+  constexpr const char* samples[][4] = {
+      {"Kitchen Speaker", "Demo track", "Placeholder receiver", ""},
+      {"Living Room TV", "Группа крови на рукаве, мой порядковый номер на рукаве", "Кино", "YouTube Music"},
+      {"Office Display", "夜に駆ける (Racing into the Night)", "YOASOBI · 요아소비", "Radio"}};
   for (int i = 0; i < std::clamp(count, 0, 3); ++i) {
     Player p;
     p.id = String("demo-") + i;
-    p.name = names[i];
+    p.name = samples[i][0];
     p.kind = "upnp";
-    p.state = "paused";
-    p.title = "Demo track " + String(i + 1);
-    p.detail = "Placeholder receiver";
-    p.controls = Play | Volume;
+    p.state = i == 2 ? "live" : "paused";
+    p.title = samples[i][1];
+    p.detail = samples[i][2];
+    p.source = samples[i][3];
+    p.muted = i == 1;
+    p.controls = Play | Volume | Mute | (i ? 0 : Seek | Previous | Next | Like);
+    p.duration = i ? -1 : 245;
+    p.position = i ? -1 : 80;
     p.volume = 30;
     demoPlayers.push_back(p);
   }
-  render();
-}
-
-void simulateDisplayHold(int offset) {
-  swipeOffset = swipeAllowed() ? std::clamp(offset, -W + 40, W - 40) : 0;
-  present();
-}
-void simulateDisplayDrag(int startY, int endY) {
-  if (!searchShowing() || searchEditing || voiceBusy() || startY < SearchTop) return;
-  scrollSearch(searchScroll, startY - endY);
   render();
 }
 
@@ -594,8 +821,14 @@ void sendDisplayFrame() {
   Serial.println("OK FRAME RGB565LE 320 240");
   uint16_t row[W];
   for (int y = 0; y < H; ++y) {
-    M5Canvas& source = stageReady && swipeOffset ? stage : canvas;
-    for (int x = 0; x < W; ++x) row[x] = source.readPixel(x, y);
+    // During a swipe the panel holds parts of two pages.
+    const auto at = [y](int x) -> uint16_t {
+      const uint16_t* page = pixelsOf(swipeOffset ? canvas : shown);
+      const int from = x - swipeOffset;
+      if (from < 0 || from >= W) return __builtin_bswap16(neighborPixels[y * W + (from + W) % W]);
+      return __builtin_bswap16(page[y * W + from]);
+    };
+    for (int x = 0; x < W; ++x) row[x] = at(x);
     const auto* bytes = reinterpret_cast<const uint8_t*>(row);
     size_t sent = 0;
     const uint32_t started = millis();

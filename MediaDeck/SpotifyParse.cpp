@@ -119,12 +119,20 @@ bool parseDevices(JsonVariantConst data, std::vector<SpotifyDevice>& out) {
   return true;
 }
 
+// Spotify lists the largest image first, so the last one is the smallest.
+static String smallestImage(JsonVariantConst images) {
+  String url;
+  for (JsonVariantConst image : images.as<JsonArrayConst>()) url = image["url"] | url;
+  return url;
+}
+
 bool parseLibrary(JsonVariantConst data, bool playlists, std::vector<SpotifyItem>& out) {
   for (JsonVariantConst entry : data["items"].as<JsonArrayConst>()) {
     const JsonVariantConst item = playlists ? entry : entry["track"];
     const String uri = item["uri"] | "";
     if (!spotifyUri(uri, playlists ? "playlist" : "track")) continue;
-    out.push_back({item["name"] | "", item["artists"][0]["name"] | "", uri, "", ""});
+    out.push_back({item["name"] | "", item["artists"][0]["name"] | "", uri, "",
+                   smallestImage(playlists ? item["images"] : item["album"]["images"])});
   }
   return !data["next"].isNull();
 }
@@ -144,11 +152,8 @@ bool parseSearch(JsonVariantConst data, const String& words, std::vector<Spotify
         continue;
       }
       const bool track = !strcmp(type, "track");
-      const auto images = (track ? item["album"]["images"] : item["images"]).as<JsonArrayConst>();
-      String thumb;
-      // Spotify lists the largest image first, so the last one is the smallest.
-      for (auto image : images) thumb = image["url"] | thumb;
-      SpotifyItem result{name, item["artists"][0]["name"] | (item["owner"]["display_name"] | ""), uri, type, thumb};
+      SpotifyItem result{name, item["artists"][0]["name"] | (item["owner"]["display_name"] | ""), uri, type,
+                         smallestImage(track ? item["album"]["images"] : item["images"])};
       results.emplace_back(searchScore(result, words), std::move(result));
     }
   }

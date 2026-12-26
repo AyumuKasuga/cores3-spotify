@@ -2,11 +2,11 @@
 
 Media Deck turns an M5Stack CoreS3 into a standalone touchscreen remote for music on your local network. It finds Google Cast and UPnP/DLNA speakers on its own, shows artwork and timing, and controls playback and volume over Wi-Fi. With an optional Spotify link it adds Spotify Connect control, your playlists and Liked Songs, catalog search, and voice search through Groq. After setup the CoreS3 runs on its own, with no computer attached.
 
-| Now playing | Volume popover | Spotify view |
+| Now playing | Volume controls | Spotify view |
 | --- | --- | --- |
-| <img src="docs/screenshots/home.png" width="260" alt="Fullscreen artwork player with title, artist, progress and playback controls"> | <img src="docs/screenshots/volume.png" width="260" alt="Volume popover open below the top bar"> | <img src="docs/screenshots/spotify.png" width="260" alt="Spotify Playing page with cover, output name and volume"> |
+| <img src="docs/screenshots/home.png" width="260" alt="Fullscreen artwork player with title, artist, progress and playback controls"> | <img src="docs/screenshots/volume.png" width="260" alt="Mute, minus, level, and plus in the top bar"> | <img src="docs/screenshots/spotify.png" width="260" alt="Spotify Playing page with cover, output, and playback controls"> |
 | **Search keyboard** | **Search results** | **Brightness settings** |
-| <img src="docs/screenshots/keyboard.png" width="260" alt="Search keyboard with a typed query, Back, and microphone controls"> | <img src="docs/screenshots/search.png" width="260" alt="Spotify catalog results showing an album, artists, and a playlist"> | <img src="docs/screenshots/settings.png" width="260" alt="Brightness slider and Dim, Default, and Max presets"> |
+| <img src="docs/screenshots/keyboard.png" width="260" alt="Search keyboard with a typed query and a microphone button"> | <img src="docs/screenshots/search.png" width="260" alt="Spotify catalog results showing artists and playlists"> | <img src="docs/screenshots/settings.png" width="260" alt="Brightness slider and Dim, Default, and Max presets"> |
 
 Each screenshot shows the full CoreS3 display at 2× scale. Album art and track names belong to their respective owners.
 
@@ -56,11 +56,11 @@ Cast and DLNA speakers appear within a few seconds. Unplug the computer whenever
 
 ## Using Media Deck
 
-One receiver fills the 320 × 240 display, with a playing receiver selected by default. When more than one receiver is available, swipe left or right, or use the arrows in the top bar to switch. While you drag, the page follows your finger and shows the next receiver's name and dots for your position; let go early to stay put. A manual selection stays visible while the receiver is available.
+One receiver fills the 320 × 240 display, with a playing receiver selected by default. When more than one receiver is available, dots under its name show your position. Swipe left or right to switch, or tap the name to go to the next one. The next receiver's page follows your finger; let go early to stay put. A manual selection stays visible while the receiver is available.
 
-Artwork fills the display behind a dark gradient. It loads in the background, so the controls keep working until it appears. The large title can wrap onto two lines. Titles, artists, and device names can use Latin, Cyrillic, Greek, Japanese, Chinese, and Korean characters. Emoji are left out, and characters from other scripts, such as Arabic or Thai, show as boxes. Elapsed time and time remaining appear when the receiver supplies reliable timing. The progress bar is touch-seekable when the receiver also supports seeking. Each player exposes the play, pause, and track skip controls available for its current source. When you tap **Play**, the display responds immediately and gives a waking Cast or UPnP speaker about four seconds to confirm playback. A tapped **Next** or **Previous** button shows three dots while the command is pending. A heart appears for Google Cast apps that advertise a Like action.
+Artwork fills the display behind a dark gradient. It loads in the background, so the controls keep working until it appears. The large title can wrap onto two lines. Titles, artists, and device names can use Latin, Cyrillic, Greek, Japanese, Chinese, and Korean characters. Emoji are left out, and characters from other scripts, such as Arabic or Thai, show as boxes. Elapsed time and time remaining appear when the receiver supplies reliable timing. When the receiver supports seeking, drag along the progress bar and let go at the new position. Pull your finger away from the bar to cancel. Each player exposes the play, pause, and track skip controls available for its current source. When you tap **Play**, the display responds immediately and gives a waking Cast or UPnP speaker about four seconds to confirm playback. A tapped **Next** or **Previous** button shows three dots while the command is pending. A heart appears for Google Cast apps that advertise a Like action.
 
-The top bar shows Wi-Fi signal bars on the left, like a phone's signal indicator, followed by the receiver name. On the right are the receiver switcher, the Spotify logo, a speaker button, and the gear. Tap the Spotify logo to open Spotify. When the receiver supports volume or mute, tap the speaker button to show mute, **−**, the level, and **+**. Volume steps are 5 percentage points. The controls hide again 5 seconds after the last volume tap.
+The top bar shows Wi-Fi signal bars on the left, like a phone's signal indicator, followed by the receiver name. On the right are the Spotify logo, a speaker button, and the gear. Tap the Spotify logo to open Spotify. When the receiver supports volume or mute, tap the speaker button to show mute, **−**, the level, and **+** in place of the receiver name. Volume steps are 5 percentage points; hold **−** or **+** to keep going. The controls hide again 5 seconds after the last volume tap. Every control lights up while you touch it, and sliding your finger off cancels the tap.
 
 Tap the gear on the main screen to open **Settings**:
 
@@ -146,7 +146,7 @@ When Spotify is linked, the main screen uses Spotify timing and transport contro
 
 ## Development
 
-Use the `media-diagnostics` target for display work. It adds USB screenshots (`FRAME`), simulated touch (`TAP`, `SWIPE`, `DRAG`, and `HOLD` to freeze a horizontal drag), placeholder receivers (`DEMO 1` to `DEMO 3`, `DEMO 0` to remove them), chimes (`CHIME 1` to `CHIME 6`), and extra Spotify and voice details in `STATE`. Reinstall the normal build when you're done.
+Use the `media-diagnostics` target for display work. It adds USB screenshots (`FRAME`), simulated touch (`TAP x y`, or `TOUCH x y` to press and move a finger until `TOUCH UP`), placeholder receivers (`DEMO 1` to `DEMO 3`, `DEMO 0` to remove them), chimes (`CHIME 1` to `CHIME 6`), and drawing times and extra Spotify and voice details in `STATE`. Reinstall the normal build when you're done.
 
 ```sh
 scripts/firmware build media-diagnostics
@@ -165,16 +165,17 @@ Both builds answer `HELLO`, `STATUS`, and `STATE` over USB at 115200 baud. `STAT
 
 To test an update without publishing a release, serve a folder with a signed `media-deck.bin` and `media-deck.bin.sig` over HTTP on your network and send `UPDATEFROM http://your-computer:8000/folder` to a diagnostics build. **Settings > Software** then offers that build. The signature check still applies.
 
-The display uses antialiased Atkinson Hyperlegible glyphs and smooth control outlines. Other characters come from two generated files:
+Text and icons are drawn from generated files:
 
-- `MediaDeck/ExtraFonts.h`: Cyrillic and Central European Latin from PT Sans, and Greek from Fira Code. Regenerate it on a Mac that has both fonts with `swift scripts/generate-smooth-fonts.swift extra MediaDeck/ExtraFonts.h`.
+- `MediaDeck/Fonts.h`: antialiased Latin, Greek, and Cyrillic in four sizes of Inter. Regenerate it on a Mac with the variable font from an [Inter 4 release](https://github.com/rsms/inter/releases): `swift scripts/generate-masks.swift fonts InterVariable.ttf MediaDeck/Fonts.h`.
+- `MediaDeck/Icons.h`: the icons, drawn by the same script. Regenerate it with `swift scripts/generate-masks.swift icons MediaDeck/Icons.h`.
 - `MediaDeck/WideFonts.h`: Japanese, Chinese, and Korean bitmaps from the /efont/ set in M5GFX. Regenerate it with `python3 scripts/generate-wide-fonts.py`.
 
 ## Spotify on the CoreS3
 
 Tap the Spotify logo, then **Devices**, to see available Spotify Connect outputs for the linked account. The list refreshes automatically while open. Tap a device to select it and transfer any active session. The CoreS3 remembers the selected device as the default output, even after a restart. A playlist or saved track starts on the default output when it's available, otherwise on the active device or the only available device. If there are multiple idle devices, choose one first. Clear the default under **Settings > Accounts**.
 
-Selecting a playlist starts its Spotify context. Selecting a saved track plays it and the tracks after it on the current page. Tap the heart to add the track to Liked Songs. A green heart means it is saved. Tap it again to remove the track. Tap the artwork or its **QR code** button on the **Playing** screen to open the current track's Spotify link as a QR code. Spotify audio plays on the chosen Connect output.
+Flick up or down, or tap **More** and **Back**, to turn the pages of **Playlists** and **Liked**. Selecting a playlist starts its Spotify context. Selecting a saved track plays it and the tracks after it on the current page. Tap the heart to add the track to Liked Songs. A green heart means it is saved. Tap it again to remove the track. Tap the artwork or its **QR code** button on the **Playing** screen to open the current track's Spotify link as a QR code. Spotify audio plays on the chosen Connect output.
 
 To link the display, create a **Web API** app in the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) with a Premium account. Add the exact redirect URI `http://127.0.0.1:8767/callback` and copy its public Client ID. Then connect the flashed display by USB and run:
 
@@ -190,7 +191,7 @@ The Playing view also shows podcast episodes. Spotify can limit Devices, catalog
 
 ## Search Spotify
 
-Tap the magnifying glass in the lower-left corner of the main screen or Spotify's **Playing** screen. Tap the query field to type. Scroll through the mixed results and tap a song, album, artist, or playlist to play it on the selected output. **Back** returns to the screen you opened Search from, even while the keyboard is open or a result is starting.
+Tap the magnifying glass in the lower-left corner of the main screen or Spotify's **Playing** screen. The keyboard opens right away; hold its delete key to erase quickly. Scroll through the mixed results and tap a song, album, artist, or playlist to play it on the selected output. **Back** returns to the screen you opened Search from, even while the keyboard is open or a result is starting.
 
 For voice search, create a key from the [Groq API keys page](https://console.groq.com/keys). With the CoreS3 connected over USB, run the command below with its serial port and enter the key at the hidden prompt. The firmware stores the key on the CoreS3.
 
@@ -206,4 +207,4 @@ See [AGENTS.md](AGENTS.md) for the code map, hardware checks, and milestone comm
 
 ## License
 
-Media Deck is released under the [MIT License](LICENSE). The embedded fonts keep their own licenses: [Atkinson Hyperlegible](MediaDeck/fonts/OFL.txt), [Fira Code](MediaDeck/fonts/FIRACODE.txt), [PT Sans](MediaDeck/fonts/PARATYPE.txt), and [/efont/](MediaDeck/fonts/EFONT.txt). The Arduino libraries you install keep theirs.
+Media Deck is released under the [MIT License](LICENSE). The embedded fonts keep their own licenses: [Inter](MediaDeck/fonts/INTER.txt) and [/efont/](MediaDeck/fonts/EFONT.txt). The Arduino libraries you install keep theirs.

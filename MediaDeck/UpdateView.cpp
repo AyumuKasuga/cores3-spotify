@@ -6,10 +6,8 @@ namespace ui {
 namespace {
 uint32_t installConfirmUntil = 0;
 
-void button(const char* name, Local action, bool primary = false) {
-  canvas.fillSmoothRoundRect(24, 192, 272, 32, 9, primary ? Ice : Button);
-  center(name, 160, 200, &fonts::DejaVu12, primary ? Base : Ice);
-  localHit(20, 186, 280, 44, action);
+void updateButton(const char* name, Local action, bool primary = false) {
+  button(26, 184, 268, 40, name, primary ? Ice : Button, primary ? Base : White, action);
 }
 }  // namespace
 
@@ -21,45 +19,43 @@ void updateOpened() {
 
 void updatePanel() {
   const UpdateStatus status = updateStatus();
-  canvas.fillSmoothRoundRect(12, 150, 296, 84, 12, Panel);
-  const auto line = [](const String& message, uint32_t color) { text(message, 24, 162, 272, &fonts::DejaVu12, color); };
+  card(Margin, 138, 296, 96);
+  const auto line = [](const String& message, uint32_t color) { text(message, 26, 165, 268, Caption, color); };
+  const auto detail = [](const String& message) { text(message, 26, 186, 268, Caption, Dim); };
   switch (status.phase) {
     case UpdatePhase::Unavailable:
-      line("This build can't update over Wi-Fi.", Muted);
-      text("Build it from a GitHub clone to turn updates on.", 24, 184, 272, &fonts::DejaVu9, Dim);
+      line("This build can't update over Wi-Fi", Muted);
+      detail("Build from a GitHub clone to turn updates on");
       break;
     case UpdatePhase::Idle:
-      line("Updates come from this project's GitHub releases.", Muted);
-      button("Check for updates", Local::UpdateCheck);
+      line("Updates come from GitHub releases", Muted);
+      updateButton("Check for updates", Local::UpdateCheck);
       break;
     case UpdatePhase::Checking:
-      line("Checking for updates...", Muted);
+      line("Checking for updates", Muted);
       break;
     case UpdatePhase::UpToDate:
-      line("Up to date. The latest release is " + status.latest + ".", Green);
-      button("Check again", Local::UpdateCheck);
+      line("Up to date. Latest release: " + status.latest, Green);
+      updateButton("Check again", Local::UpdateCheck);
       break;
     case UpdatePhase::Available: {
-      line(status.latest + " is available.", White);
+      line(status.latest + " is available", White);
       const bool asking = int32_t(installConfirmUntil - millis()) > 0;
-      button(asking ? "Tap again to install and restart" : "Install update", Local::UpdateInstall, true);
+      updateButton(asking ? "Tap again to install" : "Install update", Local::UpdateInstall, true);
       break;
     }
-    case UpdatePhase::Downloading: {
-      line("Installing " + status.latest + "...", White);
-      text("Keep the power connected.", 24, 180, 272, &fonts::DejaVu9, Dim);
-      const int width = 248 * status.progress / 100;
-      canvas.fillSmoothRoundRect(36, 196, 248, 10, 5, Button);
-      if (width > 10) canvas.fillSmoothRoundRect(36, 196, width, 10, 5, Ice);
-      center(String(status.progress) + "%", 160, 212, &fonts::DejaVu9, Muted);
+    case UpdatePhase::Downloading:
+      line("Installing " + status.latest, White);
+      right(String(status.progress) + "%", 294, 165, Caption, Muted);
+      progressBar(26, 184, 268, status.progress / 100.0f, 6, Ice);
+      text("Keep the power connected", 26, 212, 268, Caption, Dim);
       break;
-    }
     case UpdatePhase::Restarting:
-      line("Installed. Restarting...", Green);
+      line("Installed. Restarting", Green);
       break;
     case UpdatePhase::Failed:
       line(status.error, Gold);
-      button("Try again", status.latest.isEmpty() ? Local::UpdateCheck : Local::UpdateInstall);
+      updateButton("Try again", status.latest.isEmpty() ? Local::UpdateCheck : Local::UpdateInstall);
       break;
   }
 }
