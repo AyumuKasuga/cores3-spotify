@@ -11,7 +11,6 @@
 #include "Voice.h"
 
 #include <M5Unified.h>
-#include <Preferences.h>
 #include <memory>
 #include <vector>
 
@@ -32,7 +31,7 @@ enum class Local {
   SpotifyItem, SpotifyPage, SpotifyLink, SpotifyDevice, VolumeToggle,
   SearchOpen, SearchBack, SearchEdit, SearchMic, SearchKey, SearchSubmit, SearchMore,
   // Everything from OpenSettings to UpdateInstall is handled by settingsAction().
-  OpenSettings, CloseSettings, SettingsPage, BrightnessSlider, BrightnessPreset,
+  OpenSettings, CloseSettings, SettingsPage, BrightnessPreset,
   WifiAdd, WifiPick, WifiForget, WifiRescan, WifiPage, WifiKey, WifiJoin,
   StandbyChoice, SoundChoice, SpotifyUnlink, SpotifyClearOutput, VoiceForget, UpdateCheck, UpdateInstall
 };
@@ -93,8 +92,7 @@ extern const Font Title, Heading, Body, Caption;
 inline int middle(const Font& font, int y) { return y + font.capital / 2; }
 void clipLast(String& text);
 int textWidth(const String& value, const Font& font);
-// The text as text() shows it: cleaned up and shortened with an ellipsis to fit the width.
-String fitText(const String& value, int width, const Font& font);
+// Draws the text cleaned up, and shortened with an ellipsis to fit the width.
 void text(const String& value, int x, int baseline, int width, const Font& font, uint32_t color);
 void center(const String& value, int x, int baseline, const Font& font, uint32_t color, int width = 296);
 void right(const String& value, int x, int baseline, const Font& font, uint32_t color, int width = 296);
@@ -175,7 +173,7 @@ void openSettings(SettingsScreen screen);
 bool brightnessHit(int x, int y);
 bool slideBrightness(int x);
 void saveBrightness();
-void settingsAction(Local action, int index, int x);
+void settingsAction(Local action, int index);
 // Signal bars for an RSSI in dBm; 0 draws them all empty.
 void signalBars(int x, int bottom, int rssi, uint32_t color = White);
 

@@ -150,10 +150,7 @@ void startJoin(const WifiNetwork& network) {
 
 // Tries a network the user picked on the display, and saves it once it connects.
 bool joinRequested(const WifiRequest& request) {
-  updateShared([&](WifiState& state) {
-    state.join = WifiJoin::Joining;
-    state.joining = request.ssid;
-  });
+  updateShared([](WifiState& state) { state.join = WifiJoin::Joining; });
   startJoin({request.ssid, request.password});
   const uint32_t started = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - started < 15000) {
@@ -588,10 +585,7 @@ bool wifiScan() { return sendWifi({WifiRequestKind::Scan, "", ""}); }
 bool wifiJoin(const String& ssid, const String& password) {
   if (!validWifi(ssid, password)) return false;
   // Show the join as started right away so the display never reads an older result.
-  if (wifiLock) updateShared([&](WifiState& state) {
-    state.join = WifiJoin::Joining;
-    state.joining = ssid;
-  });
+  if (wifiLock) updateShared([](WifiState& state) { state.join = WifiJoin::Joining; });
   return sendWifi({WifiRequestKind::Join, ssid, password});
 }
 bool wifiForget(const String& ssid) { return sendWifi({WifiRequestKind::Forget, ssid, ""}); }

@@ -225,9 +225,7 @@ void render() {
   hits.clear();
   devices.clear();
   if (model) for (const Player& p : model->players) {
-    if (p.state != "offline" && (p.active() || p.controls)) {
-      devices.push_back(&p);
-    }
+    if (p.active() || p.controls) devices.push_back(&p);
   }
 #ifdef MEDIADECK_DIAGNOSTICS
   for (const Player& p : demoPlayers) devices.push_back(&p);
@@ -340,7 +338,7 @@ void tap(int x, int y) {
         if (volumeOpenFor.left(millis())) volumeOpenFor.stop();
         else volumeOpenFor.start(millis(), VolumeOpenMs);
       } else if (settingsLocal(action)) {
-        settingsAction(action, index, x);
+        settingsAction(action, index);
       } else if ((action == Local::SearchOpen && !spotifyPending) || action == Local::SearchBack ||
                  action == Local::SearchEdit ||
                  action == Local::SearchMic || action == Local::SearchKey ||
@@ -388,7 +386,7 @@ const Player* seekable(int x, int y) {
 }
 
 bool sameScrub(const Player* player) {
-  return player && player->title == scrubTitle && int(player->duration) == scrubDuration;
+  return player && player->title == scrubTitle && player->duration == scrubDuration;
 }
 
 int scrubAt(const Player& player, int x) {

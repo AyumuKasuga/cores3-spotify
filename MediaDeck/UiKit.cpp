@@ -74,11 +74,6 @@ int textWidth(const String& value, const Font& font) {
   return fontFor(shown, font).width(shown);
 }
 
-String fitText(const String& value, int width, const Font& font) {
-  const String shown = clean(value);
-  return shorten(shown, width, fontFor(shown, font));
-}
-
 void text(const String& value, int x, int baseline, int width, const Font& font, uint32_t color) {
   const String shown = clean(value);
   const Font& used = fontFor(shown, font);

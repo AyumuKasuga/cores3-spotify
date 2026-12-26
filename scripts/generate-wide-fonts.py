@@ -92,7 +92,7 @@ def charset(codec, first, last):
 
 
 def symbol(code):
-    # Punctuation, kana, and full-width forms. VLW fonts supply the scripts below U+2000.
+    # Punctuation, kana, and full-width forms. Fonts.h supplies the scripts below U+2000.
     return 0x2000 <= code < 0x4E00 or 0xF900 <= code
 
 

@@ -6,16 +6,6 @@
 
 namespace ui {
 namespace {
-const char* stateLabel(const Player& p) {
-  if (p.state == "paused") return "Paused";
-  if (p.state == "playing") return "Playing";
-  if (p.state == "live") return "Live";
-  if (p.state == "buffering") return "Buffering";
-  if (p.state == "open") return "App open";
-  if (p.state == "offline") return "Offline";
-  return "Ready";
-}
-
 String track(const Player& p) {
   if (!p.title.isEmpty()) return p.title;
   if (p.active()) return !p.source.isEmpty() ? p.source : "Now playing";
@@ -218,7 +208,7 @@ void full(const Player& p, const Player& playback, bool preview) {
   String source = p.source == title || spotifySource(p) ? "" : p.source;
   if (p.state == "buffering" || p.state == "live") {
     if (!source.isEmpty()) source += " · ";
-    source += stateLabel(p);
+    source += p.state == "live" ? "Live" : "Buffering";
   }
   if (!source.isEmpty()) statusPill(source, White);
   const String detail = idle ? "Play something on this speaker" : playback.detail;

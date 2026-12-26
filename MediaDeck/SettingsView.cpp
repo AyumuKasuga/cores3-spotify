@@ -354,7 +354,7 @@ void settingsView() {
   drawToast(screen == SettingsScreen::WifiPassword ? HeaderMiddle : 220);
 }
 
-void settingsAction(Local action, int index, int x) {
+void settingsAction(Local action, int index) {
   if (action != confirming) confirming = Local::None;
   switch (action) {
     case Local::OpenSettings: openSettings(SettingsScreen::Home); break;
@@ -369,9 +369,7 @@ void settingsAction(Local action, int index, int x) {
       }
       break;
     case Local::BrightnessPreset:
-    case Local::BrightnessSlider:
-      if (action == Local::BrightnessPreset) setBrightness(index);
-      else slideBrightness(x);
+      setBrightness(index);
       saveBrightness();
       break;
     case Local::WifiAdd: openSettings(SettingsScreen::WifiScan); break;

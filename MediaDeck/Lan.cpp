@@ -65,7 +65,7 @@ bool localUrl(const String& url, const IPAddress& address) {
 }
 
 bool httpRead(const String& url, const String& body, const String& action, Stream& sink,
-              size_t maximum, int timeout, int* status) {
+              size_t maximum, int timeout) {
   if (!url.startsWith("http://")) return false;
   NetworkClient tcp;
   HTTPClient http;
@@ -80,7 +80,6 @@ bool httpRead(const String& url, const String& body, const String& action, Strea
     http.addHeader("SOAPACTION", "\"" + action + "\"");
     code = http.POST(body);
   }
-  if (status) *status = code;
   if (code != HTTP_CODE_OK && code != HTTP_CODE_INTERNAL_SERVER_ERROR) return false;
   const int length = http.getSize();
   if (length > 0 && size_t(length) > maximum) return false;

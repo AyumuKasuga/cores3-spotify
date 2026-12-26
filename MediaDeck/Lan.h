@@ -32,7 +32,7 @@ void startTlsMemory();
 bool tlsReady();
 bool localUrl(const String& url, const IPAddress& address);
 bool httpRead(const String& url, const String& body, const String& action, Stream& sink,
-              size_t maximum, int timeout, int* status = nullptr);
+              size_t maximum, int timeout);
 bool httpText(const String& url, const String& body, const String& action, String& text,
               size_t maximum = 24576, int timeout = 650);
 

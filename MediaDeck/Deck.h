@@ -25,8 +25,7 @@ struct Player {
   std::shared_ptr<const Artwork> art;
 
   bool active() const {
-    return state == "playing" || state == "paused" || state == "buffering" ||
-           state == "live" || state == "open";
+    return state == "playing" || state == "paused" || state == "buffering" || state == "live";
   }
 };
 
@@ -62,7 +61,6 @@ struct WifiState {
   std::vector<WifiSighting> scan;  // Last scan, strongest first, one entry per SSID.
   bool scanning = false;
   WifiJoin join = WifiJoin::Idle;
-  String joining;
 };
 WifiState wifiState();
 bool wifiScan();

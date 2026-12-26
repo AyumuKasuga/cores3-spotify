@@ -252,7 +252,6 @@ func sun(_ pen: Pen) {
 let icons: [(name: String, size: Int, draw: (Pen) -> Void)] = [
     ("Play", 34, play),
     ("Pause", 34, { $0.box(6.3, 5, 4, 14, 1.4, filled: true); $0.box(13.7, 5, 4, 14, 1.4, filled: true) }),
-    ("PlaySmall", 16, play),
     ("Next", 28, skip),
     ("Previous", 28, { pen in
         pen.context.translateBy(x: 24, y: 0)
