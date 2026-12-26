@@ -1,5 +1,6 @@
-// Settings: a home list that opens Brightness, Wi-Fi, Screen standby, Accounts, and Software.
+// Settings: a home list that opens Brightness, Wi-Fi, Screen standby, Sounds, Accounts, and Software.
 #include "Ui.h"
+#include "Chimes.h"
 #include "Updater.h"
 #include "Version.h"
 
@@ -13,10 +14,12 @@ namespace {
 constexpr int MinimumBrightness = 5, DefaultBrightness = 57, MaximumBrightness = 100;
 constexpr int BrightnessLeft = 36, BrightnessRight = 284, BrightnessY = 130;
 constexpr int BrightnessHitTop = 100, BrightnessHitBottom = 156;
-constexpr int ListTop = 52, ListPitch = 37, ScanRows = 4;
+constexpr int ListTop = 52, ListPitch = 37, HomePitch = 31, ScanRows = 4;
 constexpr uint32_t ConfirmMs = 4000;
 constexpr uint16_t StandbyMinutes[] = {15, 30, 60, 120, 0};
 constexpr const char* StandbyNames[] = {"15 minutes", "30 minutes", "1 hour", "2 hours", "Never"};
+constexpr uint8_t SoundLevels[] = {0, 18, 28, 45};
+constexpr const char* SoundNames[] = {"Off", "Soft", "Gentle", "Clear"};
 
 Preferences displayPreferences;
 bool brightnessSaveFailed = false;
@@ -109,6 +112,13 @@ String standbyName() {
   return String(idleTimeout / 60000) + " minutes";
 }
 
+String soundName() {
+  for (size_t i = 0; i < std::size(SoundLevels); ++i) {
+    if (SoundLevels[i] == chimeVolume) return SoundNames[i];
+  }
+  return String(chimeVolume) + "%";
+}
+
 void homePage() {
   header("Settings");
   const WifiState wifi = wifiState();
@@ -116,19 +126,20 @@ void homePage() {
       {"Brightness", String(brightness) + "%"},
       {"Wi-Fi", !wifi.ssid.isEmpty() ? wifi.ssid : wifi.saved.empty() ? "Set up" : "Not connected"},
       {"Screen standby", standbyName()},
+      {"Sounds", soundName()},
       {"Accounts", account.linked ? "Spotify linked" : "Spotify not linked"},
       {"Software", updateStatus().phase == UpdatePhase::Available ? "Update available" : MEDIADECK_VERSION},
   };
   constexpr SettingsScreen targets[] = {SettingsScreen::Brightness, SettingsScreen::Wifi, SettingsScreen::Standby,
-                                        SettingsScreen::Accounts, SettingsScreen::Software};
-  for (int i = 0; i < 5; ++i) {
-    const int y = ListTop + i * ListPitch;
-    canvas.fillSmoothRoundRect(12, y, 296, 33, 9, Panel);
-    text(rows[i][0], 24, y + 7, 140, label(), White);
+                                        SettingsScreen::Sounds, SettingsScreen::Accounts, SettingsScreen::Software};
+  for (int i = 0; i < int(std::size(rows)); ++i) {
+    const int y = ListTop + i * HomePitch;
+    canvas.fillSmoothRoundRect(12, y, 296, 28, 9, Panel);
+    text(rows[i][0], 24, y + 5, 140, label(), White);
     const int width = std::min(130, int(textWidth(rows[i][1], &fonts::DejaVu12)));
-    text(rows[i][1], 288 - width, y + 10, 130, &fonts::DejaVu12, Muted);
-    chevron(294, y + 16);
-    localHit(12, y, 296, ListPitch, Local::SettingsPage, int(targets[i]));
+    text(rows[i][1], 288 - width, y + 8, 130, &fonts::DejaVu12, Muted);
+    chevron(294, y + 14);
+    localHit(12, y, 296, HomePitch, Local::SettingsPage, int(targets[i]));
   }
 }
 
@@ -244,6 +255,18 @@ void standbyPage() {
   }
 }
 
+void soundsPage() {
+  header("Sounds");
+  text("Short chimes for players, Wi-Fi, and more", 16, 50, 292, &fonts::DejaVu9, Muted);
+  for (size_t i = 0; i < std::size(SoundLevels); ++i) {
+    const int y = 70 + int(i) * 39;
+    const bool active = SoundLevels[i] == chimeVolume;
+    canvas.fillSmoothRoundRect(12, y, 296, 34, 9, active ? Ice : Panel);
+    text(SoundNames[i], 24, y + 8, 200, label(), active ? Base : White);
+    localHit(12, y, 296, 39, Local::SoundChoice, int(i));
+  }
+}
+
 void accountsPage() {
   header("Accounts");
   canvas.fillSmoothRoundRect(12, 50, 296, 98, 12, Panel);
@@ -295,6 +318,7 @@ void loadSettings() {
     savedBrightness = displayPreferences.getUChar("brightness", DefaultBrightness);
     brightness = std::clamp(savedBrightness, MinimumBrightness, MaximumBrightness);
     idleTimeout = uint32_t(displayPreferences.getUShort("idle", 60)) * 60000;
+    chimeVolume = std::min<int>(displayPreferences.getUChar("chimes", chimeVolume), 100);
   }
   applyBrightness();
 }
@@ -352,6 +376,7 @@ void settingsView() {
     case SettingsScreen::WifiScan: scanPage(); break;
     case SettingsScreen::WifiPassword: passwordPage(); break;
     case SettingsScreen::Standby: standbyPage(); break;
+    case SettingsScreen::Sounds: soundsPage(); break;
     case SettingsScreen::Accounts: accountsPage(); break;
     case SettingsScreen::Software: softwarePage(); break;
   }
@@ -406,6 +431,16 @@ void settingsAction(Local action, int index, int x) {
       if (index >= 0 && size_t(index) < std::size(StandbyMinutes)) {
         idleTimeout = uint32_t(StandbyMinutes[index]) * 60000;
         if (displayPreferences.putUShort("idle", StandbyMinutes[index]) != sizeof(uint16_t)) {
+          showToast("Couldn't save the setting");
+        }
+      }
+      break;
+    case Local::SoundChoice:
+      if (index >= 0 && size_t(index) < std::size(SoundLevels)) {
+        chimeVolume = SoundLevels[index];
+        stopChimes();
+        playChime(Chime::Found);  // Lets the new level be heard.
+        if (displayPreferences.putUChar("chimes", chimeVolume) != sizeof(uint8_t)) {
           showToast("Couldn't save the setting");
         }
       }

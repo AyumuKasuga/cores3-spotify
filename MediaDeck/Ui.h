@@ -30,7 +30,7 @@ enum class Local {
   // Everything from OpenSettings to UpdateInstall is handled by settingsAction().
   OpenSettings, CloseSettings, SettingsPage, BrightnessSlider, BrightnessPreset,
   WifiAdd, WifiPick, WifiForget, WifiRescan, WifiPage, WifiKey, WifiJoin,
-  StandbyChoice, SpotifyUnlink, SpotifyClearOutput, VoiceForget, UpdateCheck, UpdateInstall
+  StandbyChoice, SoundChoice, SpotifyUnlink, SpotifyClearOutput, VoiceForget, UpdateCheck, UpdateInstall
 };
 inline bool settingsLocal(Local local) { return local >= Local::OpenSettings && local <= Local::UpdateInstall; }
 struct Hit {
@@ -141,7 +141,7 @@ void searchMore();
 void searchAction(Local action, int index);
 
 // Settings (SettingsView.cpp).
-enum class SettingsScreen { Home, Brightness, Wifi, WifiScan, WifiPassword, Standby, Accounts, Software };
+enum class SettingsScreen { Home, Brightness, Wifi, WifiScan, WifiPassword, Standby, Sounds, Accounts, Software };
 extern int brightness;
 extern bool adjustingBrightness;
 extern uint32_t idleTimeout;

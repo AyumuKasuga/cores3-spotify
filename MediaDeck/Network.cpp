@@ -548,6 +548,7 @@ extern void simulateDisplayTap(int x, int y);
 extern void simulateDisplaySwipe(int startX, int endX);
 extern void simulateDisplayHold(int offset);
 extern void simulateDisplayDemo(int count);
+extern void simulateDisplayChime(int chime);
 extern void simulateDisplayDrag(int startY, int endY);
 #endif
 
@@ -577,6 +578,8 @@ void pollSerial() {
         Serial.println("OK UPDATEFROM");
       } else if (serialLine.startsWith("DEMO ")) {
         simulateDisplayDemo(serialLine.substring(5).toInt());
+      } else if (serialLine.startsWith("CHIME ")) {
+        simulateDisplayChime(serialLine.substring(6).toInt());
       } else if (serialLine.startsWith("HOLD ")) {
         int offset;
         if (sscanf(serialLine.c_str(), "HOLD %d", &offset) == 1) simulateDisplayHold(offset);

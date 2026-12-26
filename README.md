@@ -67,6 +67,7 @@ Tap the gear on the main screen to open **Settings**:
 - **Brightness:** drag the slider for a live preview, or use **Dim**, **Default**, or **Max**.
 - **Wi-Fi:** shows the connected network and up to 5 saved networks. Tap **Add** to scan and join another network, or **Forget** twice to remove one. When the current network disappears, the CoreS3 joins the strongest saved network in range.
 - **Screen standby:** how long the screen stays on without playback or touch: 15 or 30 minutes, 1 or 2 hours, or never.
+- **Sounds:** the level of the [chimes](#chimes): **Off**, **Soft**, **Gentle** (default, 28%), or **Clear**. Tapping a level plays a sample.
 - **Accounts:** whether Spotify is linked, the default Spotify output, and the Groq voice key. **Unlink** (Spotify) and **Forget key** (Groq) ask for a second tap. Unlinking restarts the CoreS3.
 - **Software:** the firmware version, network address, and free memory, plus [updates over Wi-Fi](#updates-over-wi-fi).
 
@@ -75,6 +76,18 @@ Settings are kept across restarts.
 With Spotify linked, the screen goes into standby after 30 seconds with no local renderer or available Spotify Connect output. The CoreS3 keeps discovery running and wakes when an output appears. Tap the screen to wake it manually.
 
 When nothing is playing, the screen sleeps after 60 minutes without playback or touch, even without Wi-Fi or a receiver. Change the time or turn this off under **Settings > Screen standby**. While the screen sleeps, receivers are polled less often and artwork isn't downloaded. Tap the screen to wake it at the saved brightness.
+
+## Chimes
+
+The built-in speaker plays a short, quiet chime of its own for each of these events:
+
+- **Player found:** the first speaker or Spotify output appears after startup, or one returns after at least 20 seconds with none available. This also plays when an output wakes the screen.
+- **Wake:** you tap the sleeping screen.
+- **Wi-Fi lost** and **Wi-Fi back:** the connection has been down for 8 seconds, and later returns. Shorter drops are silent.
+- **Saved:** a track is added to Liked Songs.
+- **Problem:** a control you tapped didn't work.
+
+Wi-Fi chimes stay silent while the screen sleeps, and after that until you touch it or a player is found. No chime plays while voice search is recording.
 
 ## Updates over Wi-Fi
 
@@ -133,7 +146,7 @@ When Spotify is linked, the main screen uses Spotify timing and transport contro
 
 ## Development
 
-Use the `media-diagnostics` target for display work. It adds USB screenshots (`FRAME`), simulated touch (`TAP`, `SWIPE`, `DRAG`, and `HOLD` to freeze a horizontal drag), placeholder receivers (`DEMO 1` to `DEMO 3`, `DEMO 0` to remove them), and extra Spotify and voice details in `STATE`. Reinstall the normal build when you're done.
+Use the `media-diagnostics` target for display work. It adds USB screenshots (`FRAME`), simulated touch (`TAP`, `SWIPE`, `DRAG`, and `HOLD` to freeze a horizontal drag), placeholder receivers (`DEMO 1` to `DEMO 3`, `DEMO 0` to remove them), chimes (`CHIME 1` to `CHIME 6`), and extra Spotify and voice details in `STATE`. Reinstall the normal build when you're done.
 
 ```sh
 scripts/firmware build media-diagnostics

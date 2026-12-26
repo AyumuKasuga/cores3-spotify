@@ -1,4 +1,5 @@
 #include "Ui.h"
+#include "Chimes.h"
 
 #include <algorithm>
 #include <cmath>
@@ -186,6 +187,7 @@ void searchAction(Local action, int index) {
     else {
       searchEditing = false;
       // Keep the note visible when Groq asked to wait before the next clip.
+      stopChimes();
       searchVoice = voiceRecord() || voiceStatus() == VoiceStatus::Limited;
     }
   } else if (action == Local::SearchKey) {

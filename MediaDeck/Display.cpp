@@ -1,4 +1,5 @@
 #include "Ui.h"
+#include "Chimes.h"
 #include "LocalArt.h"
 #include "Updater.h"
 #include "Version.h"
@@ -27,6 +28,7 @@ int searchScroll = 0;
 
 namespace {
 PlaybackStandby standby;
+ChimeCues chimeCues;
 bool displayAsleep = false, wakingTouch = false;
 SpotifyOutputs lastOutputs = SpotifyOutputs::Unknown;
 bool searchDragging = false, searchDragged = false;
@@ -308,8 +310,8 @@ using namespace ui;
 void startDeck() {
   Serial.begin(115200);
   auto config = M5.config();
-  config.internal_imu = config.internal_spk = false;
-  config.internal_mic = true;
+  config.internal_imu = false;
+  config.internal_mic = config.internal_spk = true;
   M5.begin(config);
   M5.Display.setRotation(1);
   loadSettings();
@@ -408,13 +410,17 @@ void updateDeck() {
     }
     spotifyStarting = spotifyPending = false;
     lastSpotifyResult = result;
-    if (result == SpotifyResult::Saved) showToast("Added to Liked Songs", Green, 1800);
+    if (result == SpotifyResult::Saved) {
+      showToast("Added to Liked Songs", Green, 1800);
+      playChime(Chime::Saved);
+    }
     if (result == SpotifyResult::Removed) showToast("Removed from Liked Songs", Green, 1800);
     if (result == SpotifyResult::Failed) {
       const SpotifyProblem problem = spotifyProblem();
       // Pages already explain a missing device with their own Choose a device prompt.
       if (!(problem.reason == SpotifyFailure::NoDevice && spotify && spotify->status == SpotifyStatus::ChooseDevice)) {
         showToast(spotifyProblemText(problem), Gold, problem.retryAt ? 3500 : 2500);
+        playChime(Chime::Trouble);
       }
     }
     controlFinished(true, result != SpotifyResult::Failed);
@@ -422,7 +428,10 @@ void updateDeck() {
   }
   if (const auto result = commandResult(); result != CommandResult::None) {
     pending = false;
-    if (result != CommandResult::Done) showToast(commandProblemText(result));
+    if (result != CommandResult::Done) {
+      showToast(commandProblemText(result));
+      playChime(Chime::Trouble);
+    }
     controlFinished(false, result == CommandResult::Done);
     changed = true;
   }
@@ -431,6 +440,16 @@ void updateDeck() {
     lastConnection = connectionStatus();
     render();
   }
+  ChimeCues::View cues;
+  cues.now = millis();
+  cues.asleep = displayAsleep;
+  cues.touched = touch.isPressed() || touch.wasPressed();
+  cues.online = connected();
+  cues.receiver = !devices.empty();
+  cues.output = lastOutputs == SpotifyOutputs::Available;
+  cues.noOutputs = lastOutputs == SpotifyOutputs::Empty;
+  playChime(chimeCues.next(cues));
+  updateChimes();
   delay(displayAsleep ? 40 : 8);
 }
 
@@ -526,6 +545,7 @@ void sendDisplayState() {
 #ifdef MEDIADECK_DIAGNOSTICS
 void simulateDisplayTap(int x, int y) { tap(x, y); }
 void simulateDisplaySwipe(int startX, int endX) { gesture(startX, 100, endX, 100); }
+void simulateDisplayChime(int chime) { playChime(Chime(std::clamp(chime, 0, int(Chime::Trouble)))); }
 void simulateDisplayDemo(int count) {
   demoPlayers.clear();
   constexpr const char* names[] = {"Kitchen Speaker", "Living Room TV", "Office Display"};
