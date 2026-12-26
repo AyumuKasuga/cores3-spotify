@@ -170,3 +170,34 @@ TEST(failures_name_the_cause) {
   CHECK(spotifyFailure(403, R"({"error": {"message": "Insufficient client scope"}})") == SpotifyFailure::Forbidden);
   CHECK(spotifyFailure(400, "not json") == SpotifyFailure::Unknown);
 }
+
+TEST(failures_decide_what_the_page_shows) {
+  const auto loading = SpotifyStatus::Loading;
+  CHECK(spotifyStatus(SpotifyFailure::None, SpotifyStatus::Offline) == SpotifyStatus::Ready);
+  CHECK(spotifyStatus(SpotifyFailure::Unlinked, loading) == SpotifyStatus::Unlinked);
+  CHECK(spotifyStatus(SpotifyFailure::Offline, loading) == SpotifyStatus::Offline);
+  CHECK(spotifyStatus(SpotifyFailure::RateLimited, loading) == SpotifyStatus::RateLimited);
+  CHECK(spotifyStatus(SpotifyFailure::Quota, loading) == SpotifyStatus::QuotaExceeded);
+  CHECK(spotifyStatus(SpotifyFailure::SignIn, loading) == SpotifyStatus::SignIn);
+  CHECK(spotifyStatus(SpotifyFailure::NotReady, SpotifyStatus::Ready) == loading);
+  // Every reason for a 403 reads as denied access.
+  for (const auto denied : {SpotifyFailure::Forbidden, SpotifyFailure::PremiumRequired, SpotifyFailure::Restricted}) {
+    CHECK(spotifyStatus(denied, loading) == SpotifyStatus::Forbidden);
+  }
+  CHECK(spotifyStatus(SpotifyFailure::NoDevice, SpotifyStatus::Ready) == SpotifyStatus::Ready);
+  CHECK(spotifyStatus(SpotifyFailure::Unknown, loading) == loading);
+}
+
+TEST(waits_follow_retry_after) {
+  CHECK(spotifyWait(SpotifyFailure::RateLimited, 7) == 7000);
+  CHECK(spotifyWait(SpotifyFailure::RateLimited, 0) == 30000);
+  CHECK(spotifyWait(SpotifyFailure::RateLimited, 200000) == 86400000);
+  CHECK(spotifyWait(SpotifyFailure::Quota, 0) == 300000);
+  CHECK(spotifyWait(SpotifyFailure::Quota, 60) == 60000);
+  // A server error only waits when Spotify says so, and an hour at most.
+  CHECK(spotifyWait(SpotifyFailure::Offline, 0) == 0);
+  CHECK(spotifyWait(SpotifyFailure::Offline, 10) == 10000);
+  CHECK(spotifyWait(SpotifyFailure::Offline, 90000) == 3600000);
+  CHECK(spotifyWait(SpotifyFailure::Forbidden, 10) == 0);
+  CHECK(spotifyWait(SpotifyFailure::None, 10) == 0);
+}

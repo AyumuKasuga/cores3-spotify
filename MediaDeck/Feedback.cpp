@@ -157,6 +157,7 @@ String spotifyProblemText(const SpotifyProblem& problem) {
     case SpotifyFailure::Offline: return "Can't reach Spotify" + later;
     case SpotifyFailure::RateLimited: return wait ? "Spotify is busy" + later : "Spotify is busy. Try again soon";
     case SpotifyFailure::Quota: return "Spotify quota reached" + later;
+    case SpotifyFailure::Unlinked:
     case SpotifyFailure::SignIn: return "Link Spotify again";
     case SpotifyFailure::Forbidden: return "Spotify denied the request";
     case SpotifyFailure::PremiumRequired: return "Needs Spotify Premium";

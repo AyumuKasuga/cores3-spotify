@@ -19,6 +19,8 @@ enum class SpotifyOutputs { Unknown, Empty, Available };
 enum class SpotifyResult { None, Success, Failed, Saved, Removed };
 enum class SpotifyFailure {
   None,
+  NotReady,  // Waiting for network time after a start.
+  Unlinked,
   Offline,
   RateLimited,
   Quota,

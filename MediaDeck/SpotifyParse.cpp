@@ -188,3 +188,31 @@ SpotifyFailure spotifyFailure(int status, const String& body) {
   }
   return SpotifyFailure::Unknown;
 }
+
+SpotifyStatus spotifyStatus(SpotifyFailure failure, SpotifyStatus current) {
+  switch (failure) {
+    case SpotifyFailure::None: return SpotifyStatus::Ready;
+    case SpotifyFailure::NotReady: return SpotifyStatus::Loading;
+    case SpotifyFailure::Unlinked: return SpotifyStatus::Unlinked;
+    case SpotifyFailure::Offline: return SpotifyStatus::Offline;
+    case SpotifyFailure::RateLimited: return SpotifyStatus::RateLimited;
+    case SpotifyFailure::Quota: return SpotifyStatus::QuotaExceeded;
+    case SpotifyFailure::SignIn: return SpotifyStatus::SignIn;
+    case SpotifyFailure::Forbidden:
+    case SpotifyFailure::PremiumRequired:
+    case SpotifyFailure::Restricted: return SpotifyStatus::Forbidden;
+    case SpotifyFailure::NoDevice:
+    case SpotifyFailure::Unknown: break;
+  }
+  return current;
+}
+
+uint32_t spotifyWait(SpotifyFailure failure, int retryAfter) {
+  const bool quota = failure == SpotifyFailure::Quota;
+  if (quota || failure == SpotifyFailure::RateLimited) {
+    if (retryAfter <= 0) retryAfter = quota ? 300 : 30;
+    return std::min(retryAfter, 86400) * 1000;
+  }
+  if (failure == SpotifyFailure::Offline && retryAfter > 0) return std::min(retryAfter, 3600) * 1000;
+  return 0;
+}

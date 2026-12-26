@@ -33,3 +33,8 @@ bool parseSearch(JsonVariantConst data, const String& words, std::vector<Spotify
 
 // Why a Spotify request failed, from its HTTP status and error body.
 SpotifyFailure spotifyFailure(int status, const String& body);
+// What a page shows after a request. Failures that say nothing about the page leave its status as it was.
+SpotifyStatus spotifyStatus(SpotifyFailure failure, SpotifyStatus current);
+// How long to hold back similar requests after a failure, in milliseconds. `retryAfter` is the number of seconds that
+// Spotify asked for, or 0. Returns 0 when there's nothing to wait for.
+uint32_t spotifyWait(SpotifyFailure failure, int retryAfter);
