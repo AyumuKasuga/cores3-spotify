@@ -61,7 +61,7 @@ void CastLan::close() {
   mediaSession = -1;
   media.updated = 0;
   positionAt = 0;
-  retry = millis() + 5500;
+  retry.start(millis(), 5500);
 }
 
 bool CastLan::send(const String& receiver, const char* channel, const String& body) {
@@ -240,7 +240,7 @@ bool CastLan::poll(bool allowConnection) {
   if (socket && (!socket->connected() || now - lastHeartbeat > 16000)) close();
   const bool connecting = !socket;
   if (connecting) {
-    if (!allowConnection || (retry && int32_t(now - retry) < 0)) return false;
+    if (!allowConnection || retry.left(now)) return false;
     socket = std::make_unique<NetworkClientSecure>();
     socket->setInsecure();  // Cast receivers use self-signed device certificates on the LAN.
     socket->setHandshakeTimeout(2);

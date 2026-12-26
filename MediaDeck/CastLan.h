@@ -2,6 +2,7 @@
 
 #include <ArduinoJson.h>
 #include <NetworkClientSecure.h>
+#include "Countdown.h"
 #include "Lan.h"
 
 class CastLan {
@@ -20,7 +21,8 @@ class CastLan {
   String name, app, transport;
   std::unique_ptr<NetworkClientSecure> socket;
   std::vector<uint8_t> incoming;
-  uint32_t retry = 0, lastHeartbeat = 0, lastPing = 0, lastRefresh = 0;
+  Countdown retry;
+  uint32_t lastHeartbeat = 0, lastPing = 0, lastRefresh = 0;
   unsigned sequence = 0, awaiting = 0, completed = 0;
   int mediaSession = -1;
   bool accepted = false;

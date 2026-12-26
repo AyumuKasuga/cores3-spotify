@@ -1,5 +1,4 @@
 #include "Spotify.h"
-#include "Countdown.h"
 #include "Pulse.h"
 #include "SpotifyParse.h"
 #include "Lan.h"
@@ -135,7 +134,9 @@ class Spotify {
   bool revoked = false, unsavedRefresh = false;
   SpotifyFailure lastFailure = SpotifyFailure::None;
   unsigned authFailures = 0;
-  uint32_t expiry = 0, nextPoll = 0, positionAt = 0, savedRetry = 0, nextDevices = 0, nextSave = 0;
+  uint32_t positionAt = 0;
+  // How long the access token lasts, and how long until the next request of each kind.
+  Countdown tokenLife, nextPoll, nextSaved, nextDevices, nextSave;
   Backoff authBackoff, apiBackoff[static_cast<unsigned>(ApiGroup::Count)];
 
   bool token();
@@ -174,7 +175,7 @@ bool Spotify::applyBackoff(Backoff& backoff) {
   const uint32_t now = millis(), left = backoff.wait.left(now);
   if (!left) return false;
   view.status = backoff.status;
-  view.retryAt = now + left;
+  view.retry.start(now, left);
   view.httpStatus = backoff.http;
   return true;
 }
@@ -191,7 +192,7 @@ bool Spotify::failToken(int status, SpotifyStatus failure) {
 }
 
 bool Spotify::token() {
-  if (!access.isEmpty() && int32_t(expiry - millis()) > 0) return true;
+  if (!access.isEmpty() && tokenLife.left(millis())) return true;
   if (revoked) {
     view.status = SpotifyStatus::SignIn;
     view.httpStatus = 400;
@@ -228,13 +229,13 @@ bool Spotify::token() {
   access = String(data["access_token"] | "");
   if (access.isEmpty()) return failToken(status, SpotifyStatus::SignIn);
   authFailures = 0;
-  expiry = millis() + std::clamp((data["expires_in"] | 3600) - 60, 30, 86400) * 1000;
+  tokenLife.start(millis(), std::clamp((data["expires_in"] | 3600) - 60, 30, 86400) * 1000);
   String rotated = data["refresh_token"] | "";
   if (rotated.length() >= 20 && rotated != account.refresh) {
     account.refresh = rotated;
     // Spotify may invalidate the previous token, so keep retrying until the new one is stored.
     unsavedRefresh = !writeAccount(account);
-    nextSave = millis() + 60000;
+    nextSave.start(millis(), 60000);
   }
   return true;
 }
@@ -259,7 +260,7 @@ int Spotify::api(const char* method, const String& path, const String& payload, 
 }
 
 int Spotify::request(const char* method, const String& path, const String& payload, JsonDocument& out) {
-  view.retryAt = 0;
+  view.retry.stop();
   view.httpStatus = 0;
 #ifdef MEDIADECK_DIAGNOSTICS
   view.apiError = "";
@@ -313,11 +314,12 @@ bool Spotify::discoverDevices() {
   const int status = api("GET", "/me/player/devices", "", devices);
   if (status != 200 || !parseDevices(devices.as<JsonVariantConst>(), view.devices)) {
     outputs.store(SpotifyOutputs::Unknown);
-    nextDevices = view.retryAt ? view.retryAt : millis() + 8000;
+    nextDevices = view.retry;
+    if (!nextDevices.started()) nextDevices.start(millis(), 8000);
     return false;
   }
   outputs.store(view.devices.empty() ? SpotifyOutputs::Empty : SpotifyOutputs::Available);
-  nextDevices = millis() + 12000;
+  nextDevices.start(millis(), 12000);
   if (view.page == SpotifyPage::Devices) {
     const int lastPage = view.devices.empty() ? 0 : (int(view.devices.size()) - 1) / ItemsPerPage * ItemsPerPage;
     view.offset = std::clamp(view.offset, 0, lastPage);
@@ -386,15 +388,15 @@ void Spotify::nowPlaying() {
   if (changed) {
     view.trackUri = uri;
     view.savedKnown = false;
-    savedRetry = 0;
+    nextSaved.stop();
     publish(view);
   }
-  if ((!savedRetry || int32_t(sampled - savedRetry) >= 0) && spotifyUri(uri, "track")) {
+  if (!nextSaved.left(sampled) && spotifyUri(uri, "track")) {
     // The Library group is rate-limited separately, so recheck sparingly after the track change.
-    savedRetry = sampled + 120000;
+    nextSaved.start(sampled, 120000);
     if (readSaved(uri, view.saved)) view.savedKnown = true;
     view.status = SpotifyStatus::Ready;
-    view.retryAt = 0;
+    view.retry.stop();
     view.httpStatus = status;
 #ifdef MEDIADECK_DIAGNOSTICS
     view.apiError = "";
@@ -491,7 +493,7 @@ SpotifyResult Spotify::toggleTrack(const String& uri) {
   if (current) {
     view.savedKnown = true;
     view.saved = !saved;
-    savedRetry = millis() + 20000;
+    nextSaved.start(millis(), 20000);
   }
   return saved ? SpotifyResult::Removed : SpotifyResult::Saved;
 }
@@ -537,7 +539,7 @@ void Spotify::handle(const Request& request) {
   if (request.kind == RequestKind::Close) {
     active = false;
     view.page = SpotifyPage::NowPlaying;
-    nextPoll = 0;
+    nextPoll.stop();
     return;
   }
   if (request.kind == RequestKind::Open) {
@@ -549,13 +551,13 @@ void Spotify::handle(const Request& request) {
     view.items.clear();
     view.more = false;
     view.searching = false;
-    view.retryAt = 0;
+    view.retry.stop();
     view.httpStatus = 0;
     if (request.page == SpotifyPage::Search) {
       view.searchQuery = query = "";
     }
     publish(view);
-    nextPoll = 0;
+    nextPoll.stop();
   } else if (request.kind == RequestKind::Search || request.kind == RequestKind::MoreSearch) {
     if (request.kind == RequestKind::Search) {
       active = true;
@@ -569,7 +571,7 @@ void Spotify::handle(const Request& request) {
   } else {
     SpotifyResult result;
     const auto status = view.status;
-    const auto retryAt = view.retryAt;
+    const auto retry = view.retry;
     lastFailure = SpotifyFailure::None;
     if (request.kind == RequestKind::ToggleTrack) {
       result = toggleTrack(request.uri);
@@ -579,19 +581,19 @@ void Spotify::handle(const Request& request) {
       else if (request.kind == RequestKind::SelectDevice) ok = selectDevice(request.uri);
       else ok = control(request.uri, request.control, request.value);
       result = ok ? SpotifyResult::Success : SpotifyResult::Failed;
-      if (ok) nextPoll = millis() + 380;
+      if (ok) nextPoll.start(millis(), 380);
     }
     if (result == SpotifyResult::Failed) {
       portENTER_CRITICAL(&problemLock);
       // A command refused before any request means no device was ready or the control isn't allowed.
       problem.reason = lastFailure != SpotifyFailure::None ? lastFailure :
                        view.status == SpotifyStatus::ChooseDevice ? SpotifyFailure::NoDevice : SpotifyFailure::Restricted;
-      problem.retryAt = view.retryAt;
+      problem.retry = view.retry;
       portEXIT_CRITICAL(&problemLock);
       // A toast explains the failure, so the page keeps showing what it did before the command.
       if (view.status != SpotifyStatus::ChooseDevice) {
         view.status = status;
-        view.retryAt = retryAt;
+        view.retry = retry;
       }
     }
     publish(view);
@@ -608,45 +610,44 @@ void Spotify::loop() {
   for (;;) {
     pulse(Worker::Spotify);
     Request* raw;
-    if (unsavedRefresh && int32_t(millis() - nextSave) >= 0) {
+    if (unsavedRefresh && !nextSave.left(millis())) {
       unsavedRefresh = !writeAccount(account);
-      nextSave = millis() + 60000;
+      nextSave.start(millis(), 60000);
     }
     if (xQueueReceive(requests, &raw, pdMS_TO_TICKS(160)) == pdPASS) {
       std::unique_ptr<Request> request(raw);
       handle(*request);
     }
     const bool watch = watchingLocal.load() && !account.id.isEmpty();
-    if (watch && !wasWatching && !active) nextPoll = 0;
+    if (watch && !wasWatching && !active) nextPoll.stop();
     wasWatching = watch;
     const bool checkOutputs = watchingOutputs.load() && !account.id.isEmpty();
     if (checkOutputs && !wasWatchingOutputs) {
       outputs.store(SpotifyOutputs::Unknown);
-      nextDevices = 0;
+      nextDevices.stop();
     }
     wasWatchingOutputs = checkOutputs;
     const bool sleeping = sleepingDisplay.load() || paused.load();
-    if (wasSleeping && !sleeping) nextPoll = 0;
+    if (wasSleeping && !sleeping) nextPoll.stop();
     wasSleeping = sleeping;
-    if (!sleeping && (active || watch) && view.page != SpotifyPage::Search &&
-        (!nextPoll || int32_t(millis() - nextPoll) >= 0)) {
+    if (!sleeping && (active || watch) && view.page != SpotifyPage::Search && !nextPoll.left(millis())) {
       if (view.page == SpotifyPage::NowPlaying) nowPlaying();
       else if (view.page == SpotifyPage::Devices) discoverDevices();
       else library();
       publish(view);
-      nextPoll = view.retryAt ? view.retryAt : millis() + pollDelay();
+      nextPoll = view.retry;
+      if (!nextPoll.started()) nextPoll.start(millis(), pollDelay());
     }
-    if (checkOutputs && (sleeping || view.page != SpotifyPage::Devices) &&
-        (!nextDevices || int32_t(millis() - nextDevices) >= 0)) {
+    if (checkOutputs && (sleeping || view.page != SpotifyPage::Devices) && !nextDevices.left(millis())) {
       const auto status = view.status;
-      const auto retryAt = view.retryAt;
+      const auto retry = view.retry;
       const auto httpStatus = view.httpStatus;
 #ifdef MEDIADECK_DIAGNOSTICS
       const auto apiError = view.apiError;
 #endif
       discoverDevices();
       view.status = status;
-      view.retryAt = retryAt;
+      view.retry = retry;
       view.httpStatus = httpStatus;
 #ifdef MEDIADECK_DIAGNOSTICS
       view.apiError = apiError;

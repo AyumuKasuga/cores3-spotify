@@ -17,6 +17,19 @@ TEST(countdown_runs_out_once) {
   CHECK(wait.left(7001) == 0);
 }
 
+TEST(countdown_remembers_that_it_was_started) {
+  Countdown wait;
+  CHECK(!wait.started());
+  wait.start(1000, 5000);
+  CHECK(wait.started());
+  CHECK(wait.left(6000) == 0);
+  CHECK(wait.started());
+  wait.stop();
+  CHECK(!wait.started());
+  wait.start(9000, 5000);
+  CHECK(wait.left(9000) == 5000);
+}
+
 TEST(countdown_stays_over_for_weeks) {
   // A signed comparison with the end time turns true again after 24.9 days.
   Countdown checked, unchecked, never;

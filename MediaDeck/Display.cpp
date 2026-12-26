@@ -54,7 +54,7 @@ Grip grip = Grip::None;
 Touch finger;
 // The highlight stays on the pressed control until the finger lifts or wanders off.
 bool pressing = false, repeated = false;
-uint32_t repeatAt = 0;
+Countdown repeatWait;
 int scrollOrigin = 0;
 // The track that a seek started on. If another one begins under the finger, the seek is dropped.
 String scrubTitle;
@@ -81,8 +81,7 @@ SpotifyResult lastSpotifyResult = SpotifyResult::None;
 void spotifyNotice(const SpotifyFrame& view) {
   if (view.status == SpotifyStatus::Ready || view.status == SpotifyStatus::Loading) return;
   String note = spotifyNote(view.status);
-  const int32_t wait = view.retryAt ? int32_t(view.retryAt - millis()) : 0;
-  if (wait > 0) note += " " + timeText((wait + 999) / 1000);
+  if (const uint32_t wait = view.retry.left(millis())) note += " " + waitText(wait);
   statusPill(note, Gold);
 }
 Connection lastConnection = Connection::Setup;
@@ -449,7 +448,7 @@ void touchBegan() {
   } else {
     grip = Grip::Press;
     pressing = true;
-    repeatAt = millis() + 450;
+    repeatWait.start(millis(), 450);
     if (const Hit* hit = hitAt(finger.startX, finger.startY); hit && hit->look.w) render();
   }
 }
@@ -458,9 +457,9 @@ void touchMoved() {
   const int dx = finger.x - finger.startX, dy = finger.y - finger.startY;
   standby.reset();
   if (grip == Grip::Press) {
-    if (pressing && repeats(hitAt(finger.startX, finger.startY)) && int32_t(millis() - repeatAt) >= 0) {
+    if (pressing && repeats(hitAt(finger.startX, finger.startY)) && !repeatWait.left(millis())) {
       const Hit* hit = hitAt(finger.startX, finger.startY);
-      repeatAt = millis() + (hit->player ? 260 : 110);
+      repeatWait.start(millis(), hit->player ? 260 : 110);
       repeated = true;
       tap(finger.startX, finger.startY);
     }
@@ -654,7 +653,7 @@ void updateDeck() {
       const SpotifyProblem problem = spotifyProblem();
       // Pages already explain a missing device with their own Choose a device prompt.
       if (!(problem.reason == SpotifyFailure::NoDevice && spotify && spotify->status == SpotifyStatus::ChooseDevice)) {
-        showToast(spotifyProblemText(problem), Gold, problem.retryAt ? 3500 : 2500);
+        showToast(spotifyProblemText(problem), Gold, problem.retry.started() ? 3500 : 2500);
         playChime(Chime::Trouble);
       }
     }
@@ -733,9 +732,7 @@ void sendDisplayState() {
     auto info = data["spotify_api"].to<JsonObject>();
     info["http"] = spotify->httpStatus;
     info["page"] = static_cast<unsigned>(spotify->page);
-    if (spotify->retryAt && int32_t(spotify->retryAt - millis()) > 0) {
-      info["retry_ms"] = spotify->retryAt - millis();
-    }
+    if (const uint32_t wait = spotify->retry.left(millis())) info["retry_ms"] = wait;
 #ifdef MEDIADECK_DIAGNOSTICS
     info["message"] = spotify->apiError;
 #endif
@@ -757,9 +754,7 @@ void sendDisplayState() {
       info["count"] = spotify->items.size();
       info["busy"] = searchBusy;
       info["http"] = spotify->searchStatus;
-      if (spotify->retryAt && int32_t(spotify->retryAt - millis()) > 0) {
-        info["retry_ms"] = spotify->retryAt - millis();
-      }
+      if (const uint32_t wait = spotify->retry.left(millis())) info["retry_ms"] = wait;
       auto types = info["types"].to<JsonArray>();
       for (const auto& item : spotify->items) types.add(item.type);
     }

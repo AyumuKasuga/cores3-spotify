@@ -121,6 +121,8 @@ String timeText(int seconds) {
   return buffer;
 }
 
+String waitText(uint32_t ms) { return timeText((ms + 999) / 1000); }
+
 void localHit(int x, int y, int w, int h, Local local, int value, Look look) {
   hits.push_back({x, y, w, h, nullptr, Play, value, local, look});
 }

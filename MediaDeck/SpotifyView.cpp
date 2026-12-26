@@ -98,9 +98,9 @@ void spotifyView(const Player* renderer) {
   }
   const auto& view = *spotify;
   if (view.status != SpotifyStatus::Ready && view.status != SpotifyStatus::ChooseDevice) {
-    const int32_t retry = view.retryAt ? int32_t(view.retryAt - millis()) : 0;
+    const uint32_t wait = view.retry.left(millis());
     notice(Icon::Spotify, spotifyNote(view.status),
-           retry > 0 ? "Trying again in " + timeText((retry + 999) / 1000) : nextStep(view.status));
+           wait ? "Trying again in " + waitText(wait) : nextStep(view.status));
     return;
   }
   if (spotifyTab == SpotifyPage::Devices) {

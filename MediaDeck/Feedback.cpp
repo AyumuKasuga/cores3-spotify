@@ -14,11 +14,12 @@ struct Toast {
 } toast;
 
 struct Expectation {
-  bool active = false, spotify = false, settled = false;
+  bool active = false, spotify = false;
   String id, title;
   Control control = Play;
   int value = 0;
-  uint32_t at = 0, until = 0;
+  uint32_t at = 0;
+  Countdown holding;
   // What the player showed before the tap, to undo a failed command.
   String state;
   unsigned controls = 0;
@@ -110,7 +111,7 @@ void expect(const Player& player, Control control, int value) {
   expected.control = control;
   expected.value = value;
   expected.at = millis();
-  expected.until = expected.at + 10000;
+  expected.holding.start(expected.at, 10000);
   expected.state = player.state;
   expected.controls = player.controls;
   expected.volume = player.volume;
@@ -149,11 +150,11 @@ bool drawToast(int middleY) {
 }
 
 String spotifyProblemText(const SpotifyProblem& problem) {
-  const int32_t wait = problem.retryAt ? int32_t(problem.retryAt - millis()) : 0;
-  const String later = wait > 0 ? ". Try in " + timeText((wait + 999) / 1000) : "";
+  const uint32_t wait = problem.retry.left(millis());
+  const String later = wait ? ". Try in " + waitText(wait) : "";
   switch (problem.reason) {
     case SpotifyFailure::Offline: return "Can't reach Spotify" + later;
-    case SpotifyFailure::RateLimited: return wait > 0 ? "Spotify is busy" + later : "Spotify is busy. Try again soon";
+    case SpotifyFailure::RateLimited: return wait ? "Spotify is busy" + later : "Spotify is busy. Try again soon";
     case SpotifyFailure::Quota: return "Spotify quota reached" + later;
     case SpotifyFailure::SignIn: return "Link Spotify again";
     case SpotifyFailure::Forbidden: return "Spotify denied the request";
@@ -222,7 +223,7 @@ void controlFinished(bool fromSpotify, bool ok) {
     const String id = deferred.id;
     expected.control = control;
     expected.value = value;
-    expected.until = millis() + 10000;
+    expected.holding.start(millis(), 10000);
     if (!send(fromSpotify, id, control, value)) {
       undo();
       expected.active = false;
@@ -230,13 +231,12 @@ void controlFinished(bool fromSpotify, bool ok) {
     return;
   }
   // Spotify can report the old state for a moment after a command, so hold the change briefly.
-  expected.settled = true;
-  expected.until = millis() + (fromSpotify ? 2500 : 1500);
+  expected.holding.start(millis(), fromSpotify ? 2500 : 1500);
 }
 
 void applyExpected() {
   if (!expected.active) return;
-  if (int32_t(expected.until - millis()) <= 0) {
+  if (!expected.holding.left(millis())) {
     expected.active = false;
     return;
   }

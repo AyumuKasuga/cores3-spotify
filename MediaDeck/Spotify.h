@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Countdown.h"
 #include "Deck.h"
 
 enum class SpotifyPage { NowPlaying, Playlists, LikedSongs, Devices, Search };
@@ -9,10 +10,10 @@ enum class SpotifyResult { None, Success, Failed, Saved, Removed };
 enum class SpotifyFailure {
   None, Offline, RateLimited, Quota, SignIn, Forbidden, PremiumRequired, NoDevice, Restricted, Unknown
 };
-// Why the last failed command failed, and when Spotify allows a retry (0 when it didn't say).
+// Why the last failed command failed, and how long Spotify asked to wait, if it said.
 struct SpotifyProblem {
   SpotifyFailure reason = SpotifyFailure::None;
-  uint32_t retryAt = 0;
+  Countdown retry;
 };
 
 struct SpotifyItem {
@@ -36,7 +37,7 @@ struct SpotifyFrame {
   bool savedKnown = false;
   bool more = false;
   bool searching = false;
-  uint32_t retryAt = 0;
+  Countdown retry;  // Started when Spotify asked to wait.
   int httpStatus = 0;
   int offset = 0;
   String trackUri, spotifyLink, searchQuery;

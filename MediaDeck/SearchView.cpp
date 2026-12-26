@@ -47,8 +47,7 @@ void submitSearch(String query) {
 }
 
 void searchMore() {
-  if (spotify && spotify->retryAt && int32_t(spotify->retryAt - millis()) > 0) return;
-  if (!searchBusy && spotify && spotify->page == SpotifyPage::Search && spotify->more && spotifyMoreSearch()) {
+  if (!searchBusy && spotify && !spotify->retry.left(millis()) && spotify->page == SpotifyPage::Search && spotify->more && spotifyMoreSearch()) {
     searchBusy = true;
   }
 }
@@ -131,14 +130,14 @@ void searchView() {
   }
   const SpotifyFrame* view = spotify && spotify->page == SpotifyPage::Search &&
                              spotify->searchQuery == searchText ? spotify.get() : nullptr;
-  const int32_t retry = view && view->retryAt ? int32_t(view->retryAt - millis()) : 0;
+  const uint32_t wait = view ? view->retry.left(millis()) : 0;
   if (!view || view->items.empty()) {
     const char* spoken = searchVoice ? voiceNote(voice) : "";
     if (searchBusy) {
       center("Searching", 160, middle(Body, 124), Body, Muted);
-    } else if (view && view->retryAt) {
-      if (retry > 0) {
-        notice(Icon::Search, spotifyNote(view->status), "Try again in " + timeText((retry + 999) / 1000));
+    } else if (view && view->retry.started()) {
+      if (wait) {
+        notice(Icon::Search, spotifyNote(view->status), "Try again in " + waitText(wait));
       } else {
         notice(Icon::Search, "Ready to search again", "");
         button(100, 160, 120, 40, "Try again", Button, White, Local::SearchSubmit, 1, 8);
@@ -165,7 +164,7 @@ void searchView() {
   }
   const int footer = SearchTop + int(view->items.size()) * SearchRow - searchScroll;
   if (view->more && footer < H) {
-    center(retry > 0 ? spotifyNote(view->status) : searchBusy ? "Loading more" : "More results",
+    center(wait ? spotifyNote(view->status) : searchBusy ? "Loading more" : "More results",
            160, middle(Caption, footer + SearchRow / 2), Caption, Ice);
     localHit(Margin, footer, 296, SearchRow, Local::SearchMore, 0, {Margin, footer, 296, SearchRow - 3, 10});
   }

@@ -115,6 +115,8 @@ void notice(Icon shape, const String& heading, const String& detail);
 void statusPill(const String& message, uint32_t color);
 void progressBar(float x, float middle, float width, float fraction, float thickness, uint32_t color);
 String timeText(int seconds);
+// The time left of a wait, rounded up to whole seconds.
+String waitText(uint32_t ms);
 
 // Players and the main screen (PlayerView.cpp).
 bool connected();
