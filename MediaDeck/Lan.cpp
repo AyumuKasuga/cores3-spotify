@@ -3,6 +3,8 @@
 #include <HTTPClient.h>
 #include <NetworkClient.h>
 #include <NetworkClientSecure.h>
+#include <esp_heap_caps.h>
+#include <mbedtls/platform.h>
 #include <new>
 
 extern const uint8_t rootca_crt_bundle_start[] asm("_binary_x509_crt_bundle_start");
@@ -26,7 +28,19 @@ class BoundedString : public Stream {
   size_t limit;
 };
 
+// Each TLS session needs two 16 KB record buffers, plus certificates during the handshake. Small
+// blocks stay in the faster internal RAM.
+void* tlsAlloc(size_t count, size_t size) {
+  constexpr size_t LargeBlock = 1024;
+  constexpr uint32_t Internal = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+  constexpr uint32_t External = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+  const bool large = size && count >= (LargeBlock + size - 1) / size;
+  return heap_caps_calloc_prefer(count, size, 2, large ? External : Internal, large ? Internal : External);
 }
+
+}
+
+void startTlsMemory() { mbedtls_platform_set_calloc_free(tlsAlloc, heap_caps_free); }
 
 bool localUrl(const String& url, const IPAddress& address) {
   if (!url.startsWith("http://")) return false;

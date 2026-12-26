@@ -24,6 +24,9 @@ struct Media {
   bool available() const { return updated && millis() - updated < 11000; }
 };
 
+// Moves large TLS buffers to PSRAM, because the bundled library only uses internal RAM. Call it
+// before Wi-Fi or any TLS connection starts.
+void startTlsMemory();
 bool localUrl(const String& url, const IPAddress& address);
 bool httpRead(const String& url, const String& body, const String& action, Stream& sink,
               size_t maximum, int timeout, int* status = nullptr);

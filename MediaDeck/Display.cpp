@@ -1,5 +1,6 @@
 #include "Ui.h"
 #include "Chimes.h"
+#include "Lan.h"
 #include "LocalArt.h"
 #include "Pictures.h"
 #include "Updater.h"
@@ -317,6 +318,7 @@ void startDeck() {
   config.internal_imu = false;
   config.internal_mic = config.internal_spk = true;
   M5.begin(config);
+  startTlsMemory();
   M5.Display.setRotation(1);
   loadSettings();
   loadUi();
