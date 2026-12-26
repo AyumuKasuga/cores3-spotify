@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds and runs the host-side tests for the firmware's parsing code.
+# Builds and runs the host-side tests for the firmware's code that needs no hardware.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -13,6 +13,6 @@ mkdir -p "$out"
 "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -O1 -g \
   -DARDUINOJSON_ENABLE_ARDUINO_STRING=1 \
   -I "$root/tests/host" -I "$root/tests" -I "$root/MediaDeck" -I "$json" \
-  "$root"/tests/*.cpp "$root/MediaDeck/Markup.cpp" "$root/MediaDeck/SpotifyParse.cpp" "$root/MediaDeck/WifiList.cpp" "$root/MediaDeck/Release.cpp" "$root/MediaDeck/ChimeTones.cpp" \
+  "$root"/tests/*.cpp "$root"/MediaDeck/{Markup,SpotifyParse,WifiList,Release,ChimeTones,Type,Paint}.cpp \
   -o "$out/tests"
 "$out/tests"

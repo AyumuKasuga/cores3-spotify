@@ -47,18 +47,16 @@ String clean(const String& value) {
   return output.isEmpty() ? shown : output;
 }
 
-String shorten(String shown, int width, const Font& font) {
-  if (font.width(shown) <= width) return shown;
-  while (shown.length() && font.width(shown + "…") > width) clipLast(shown);
-  shown.trim();
-  return shown + "…";
+String shorten(const String& shown, int width, const Font& font) {
+  if (font.fit(shown, width) == shown.length()) return shown;
+  constexpr uint16_t Ellipsis = 0x2026;
+  String start = shown.substring(0, font.fit(shown, width, Ellipsis));
+  start.trim();
+  return start + "…";
 }
 
 String firstLine(const String& title, int width, const Font& font) {
-  String line = title;
-  while (line.length() && font.width(line) > width) clipLast(line);
-  line.remove(lineBreak(title, line.length()));
-  return line;
+  return title.substring(0, lineBreak(title, font.fit(title, width)));
 }
 }  // namespace
 

@@ -4,6 +4,7 @@
 #include "Paint.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace {
 constexpr int MaxGlyph = 64;
@@ -63,6 +64,26 @@ int Font::walk(const String& value, Visit&& visit) const {
 
 int Font::width(const String& value) const {
   return (walk(value, [](uint16_t, const Glyph*, int) {}) + 15) / 16;
+}
+
+int Font::advance(int pen, uint16_t& previous, uint16_t code) const {
+  const Glyph* shape = glyph(code);
+  if (shape && previous) pen += kerning(previous, code);
+  previous = shape ? code : 0;
+  return pen + (shape ? shape->advance : wideAdvance(code) * 16);
+}
+
+unsigned Font::fit(const String& value, int width, uint16_t tail) const {
+  unsigned fitting = 0, at = 0;
+  int pen = 0;
+  uint16_t previous = 0;
+  while (pen <= width * 16) {
+    uint16_t last = previous;
+    if ((tail ? advance(pen, last, tail) : pen) <= width * 16) fitting = at;
+    if (at >= value.length()) break;
+    pen = advance(pen, previous, nextCodepoint(value, at));
+  }
+  return fitting;
 }
 
 void Font::draw(const String& value, int x, int baseline, uint32_t color) const {

@@ -39,6 +39,8 @@ class Font {
 
   bool has(uint16_t code) const;
   int width(const String& value) const;
+  // How many bytes from the start fit in a width, in whole characters and with `tail` after them.
+  unsigned fit(const String& value, int width, uint16_t tail = 0) const;
   void draw(const String& value, int x, int baseline, uint32_t color) const;
 
  private:
@@ -51,6 +53,8 @@ class Font {
   const uint8_t* bitmap(uint16_t code, const Bitmaps*& table) const;
   int wideAdvance(uint16_t code) const;
   int kerning(uint16_t first, uint16_t second) const;
+  // Moves the pen past a character. `previous` is the one before it, or 0 if that has no mask.
+  int advance(int pen, uint16_t& previous, uint16_t code) const;
   void drawWide(uint16_t code, int x, int baseline, uint32_t color) const;
   // Walks through the characters and returns the end position in 1/16 px.
   template <typename Visit>
