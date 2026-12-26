@@ -72,8 +72,10 @@ VoiceStatus runVoice() {
   const String key = loadKey();
   if (key.isEmpty()) return VoiceStatus::Setup;
   if (WiFi.status() != WL_CONNECTED) return VoiceStatus::Offline;
-  std::unique_ptr<uint8_t, decltype(&free)> buffer(static_cast<uint8_t*>(
-      heap_caps_malloc(AudioOffset + MaxSamples * sizeof(int16_t) + sizeof(Suffix), MALLOC_CAP_SPIRAM)), free);
+  std::unique_ptr<uint8_t, decltype(&free)> buffer(
+      static_cast<uint8_t*>(
+          heap_caps_malloc(AudioOffset + MaxSamples * sizeof(int16_t) + sizeof(Suffix), MALLOC_CAP_SPIRAM)),
+      free);
   if (!buffer) return VoiceStatus::Error;
   auto* samples = reinterpret_cast<int16_t*>(buffer.get() + AudioOffset);
   size_t count = 0;
@@ -122,8 +124,8 @@ VoiceStatus runVoice() {
   String response;
   int retryAfter = 0, code = 0;
   for (int attempt = 0; attempt < 2; ++attempt) {
-    code = httpsTranscribe(buffer.get(), suffixAt + sizeof(Suffix) - 1,
-                           "multipart/form-data; boundary=MediaDeckUpload", key, response, retryAfter);
+    code = httpsTranscribe(buffer.get(), suffixAt + sizeof(Suffix) - 1, "multipart/form-data; boundary=MediaDeckUpload",
+                           key, response, retryAfter);
     // Retry once when the connection or TLS handshake failed before the clip was sent.
     if (code != HTTPC_ERROR_CONNECTION_REFUSED) break;
     delay(400);
@@ -155,7 +157,7 @@ void voiceTask(void*) {
     status.store(runVoice());
   }
 }
-}
+}  // namespace
 
 void startVoice() {
   transcripts = xQueueCreate(1, sizeof(String*));
@@ -202,8 +204,9 @@ bool voiceKeySaved() { return !loadKey().isEmpty(); }
 
 bool saveVoiceKey(const String& key) {
   const bool forget = key == "FORGET";
-  if (!forget && (key.length() < 20 || key.length() > 200 ||
-      !std::all_of(key.begin(), key.end(), [](unsigned char ch) { return isalnum(ch) || ch == '-' || ch == '_'; }))) {
+  if (!forget && (key.length() < 20 || key.length() > 200 || !std::all_of(key.begin(), key.end(), [](unsigned char ch) {
+                    return isalnum(ch) || ch == '-' || ch == '_';
+                  }))) {
     return false;
   }
   Preferences settings;

@@ -5,8 +5,7 @@
 
 namespace {
 bool xmlName(char value) {
-  return isalnum(static_cast<unsigned char>(value)) || value == ':' || value == '-' ||
-         value == '_' || value == '.';
+  return isalnum(static_cast<unsigned char>(value)) || value == ':' || value == '-' || value == '_' || value == '.';
 }
 
 void appendCodepoint(String& output, uint32_t code) {
@@ -54,15 +53,19 @@ String xmlValue(const String& xml, const char* field, int from, int* end) {
 }
 
 String xmlDecode(String text) {
-  if (text.startsWith("<![CDATA[") && text.endsWith("]]>")) {
-    return text.substring(9, text.length() - 3);
-  }
+  if (text.startsWith("<![CDATA[") && text.endsWith("]]>")) { return text.substring(9, text.length() - 3); }
   String output;
   if (!output.reserve(text.length())) return "";
   for (size_t i = 0; i < text.length(); ++i) {
-    if (text[i] != '&') { output += text[i]; continue; }
+    if (text[i] != '&') {
+      output += text[i];
+      continue;
+    }
     const int end = text.indexOf(';', i + 1);
-    if (end < 0 || end - int(i) > 12) { output += '&'; continue; }
+    if (end < 0 || end - int(i) > 12) {
+      output += '&';
+      continue;
+    }
     const String entity = text.substring(i + 1, end);
     if (entity == "amp") output += '&';
     else if (entity == "lt") output += '<';
@@ -75,7 +78,10 @@ String xmlDecode(String text) {
       char* remainder = nullptr;
       const uint32_t code = strtoul(digits, &remainder, hex ? 16 : 10);
       if (digits != remainder && !*remainder) appendCodepoint(output, code);
-    } else { output += '&'; continue; }
+    } else {
+      output += '&';
+      continue;
+    }
     i = end;
   }
   return output;
@@ -130,24 +136,25 @@ String displayText(const String& text) {
   for (unsigned at = 0; at < text.length();) {
     uint32_t code = nextCodepoint(text, at);
     if (code > 0xFFFF || (code >= 0x200B && code <= 0x200F) || (code >= 0x202A && code <= 0x202E) ||
-        (code >= 0x2060 && code <= 0x206F) || (code >= 0xFE00 && code <= 0xFE0F) || code == 0xFEFF) continue;
+        (code >= 0x2060 && code <= 0x206F) || (code >= 0xFE00 && code <= 0xFE0F) || code == 0xFEFF)
+      continue;
     if (code == 0xA0 || (code >= 0x2000 && code <= 0x200A) || code == 0x202F) code = ' ';
     if (code == 0x3099 || code == 0x309A) {
       const uint32_t base = held >= 0x30A0 ? held - 0x60 : held;
       const bool ha = base >= 0x306F && base <= 0x307B && base % 3 == 0;
       // Plain kana alternate with voiced ones, shifted by the small tsu.
-      const bool voiced = ha || (base >= 0x304B && base <= 0x3061 && base % 2 == 1) ||
-                          base == 0x3064 || base == 0x3066 || base == 0x3068;
+      const bool voiced = ha || (base >= 0x304B && base <= 0x3061 && base % 2 == 1) || base == 0x3064 ||
+                          base == 0x3066 || base == 0x3068;
       if (code == 0x3099 ? voiced : ha) held += code - 0x3098;
       else if (code == 0x3099 && base == 0x3046) held += 0x4E;
       continue;
     }
     if (code >= 0x300 && code <= 0x36F) {
       // Cyrillic letters that need their mark; other letters stay readable without it.
-      if (code == 0x306 && (held == 0x418 || held == 0x438)) ++held;                                // Й й
+      if (code == 0x306 && (held == 0x418 || held == 0x438)) ++held;                                     // Й й
       else if (code == 0x306 && (held == 0x423 || held == 0x443)) held = held == 0x423 ? 0x40E : 0x45E;  // Ў ў
       else if (code == 0x308 && (held == 0x415 || held == 0x435)) held = held == 0x415 ? 0x401 : 0x451;  // Ё ё
-      else if (code == 0x308 && (held == 0x406 || held == 0x456)) ++held;                           // Ї ї
+      else if (code == 0x308 && (held == 0x406 || held == 0x456)) ++held;                                // Ї ї
       continue;
     }
     if (held) appendCodepoint(output, held);
@@ -166,10 +173,10 @@ unsigned lineBreak(const String& text, unsigned fit) {
   };
   // Closing punctuation, small kana, and the long vowel mark stay with the character before them.
   const auto trailing = [](uint32_t code) {
-    for (const uint32_t mark : {0x3001, 0x3002, 0x3005, 0x3009, 0x300B, 0x300D, 0x300F, 0x3011, 0x3015, 0x3017,
-                                0x3041, 0x3043, 0x3045, 0x3047, 0x3049, 0x3063, 0x3083, 0x3085, 0x3087,
-                                0x30A1, 0x30A3, 0x30A5, 0x30A7, 0x30A9, 0x30C3, 0x30E3, 0x30E5, 0x30E7, 0x30FB,
-                                0x30FC, 0xFF01, 0xFF09, 0xFF0C, 0xFF0E, 0xFF1A, 0xFF1F, 0xFF5E}) {
+    for (const uint32_t mark :
+         {0x3001, 0x3002, 0x3005, 0x3009, 0x300B, 0x300D, 0x300F, 0x3011, 0x3015, 0x3017, 0x3041, 0x3043, 0x3045,
+          0x3047, 0x3049, 0x3063, 0x3083, 0x3085, 0x3087, 0x30A1, 0x30A3, 0x30A5, 0x30A7, 0x30A9, 0x30C3, 0x30E3,
+          0x30E5, 0x30E7, 0x30FB, 0x30FC, 0xFF01, 0xFF09, 0xFF0C, 0xFF0E, 0xFF1A, 0xFF1F, 0xFF5E}) {
       if (code == mark) return true;
     }
     return false;
@@ -189,7 +196,8 @@ int timeSeconds(const String& value) {
   unsigned hours, minutes, seconds;
   int used = 0;
   if (sscanf(value.c_str(), "%u:%u:%u%n", &hours, &minutes, &seconds, &used) != 3 ||
-      (value[used] && value[used] != '.') || hours > 999 || minutes >= 60 || seconds >= 60) return -1;
+      (value[used] && value[used] != '.') || hours > 999 || minutes >= 60 || seconds >= 60)
+    return -1;
   return hours * 3600 + minutes * 60 + seconds;
 }
 

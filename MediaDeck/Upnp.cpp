@@ -12,7 +12,7 @@ String soapTime(int seconds) {
   return result;
 }
 
-}
+}  // namespace
 
 void Upnp::discover(const Service& service) {
   if (!localUrl(service.location, service.address)) return;
@@ -50,11 +50,12 @@ bool Upnp::describe() {
   return !ignored;
 }
 
-bool Upnp::soap(const String& url, const String& type, const char* action, String& reply,
-                const String& fields, int timeout) {
+bool Upnp::soap(const String& url, const String& type, const char* action, String& reply, const String& fields,
+                int timeout) {
   if (url.isEmpty()) return false;
-  String xml = "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\">"
-               "<s:Body><u:";
+  String xml =
+      "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\">"
+      "<s:Body><u:";
   xml += action;
   xml += " xmlns:u=\"";
   xml += type;
@@ -73,8 +74,8 @@ void Upnp::clock(Player& player, int raw, uint32_t now) {
     return;
   }
   const Player& prior = media.player;
-  const bool same = prior.title == player.title && prior.detail == player.detail &&
-                    prior.source == player.source && now - observed < 7500;
+  const bool same = prior.title == player.title && prior.detail == player.detail && prior.source == player.source &&
+                    now - observed < 7500;
   if (!same) {
     observedStart = !prior.title.isEmpty() && !player.title.isEmpty() && prior.source == player.source &&
                     prior.state == "playing" && player.state == "playing" && now - observed < 4500;
@@ -178,8 +179,8 @@ void Upnp::poll() {
       if (hasAction(list, "Play") && next.state != "playing") next.controls |= Play;
       if (hasAction(list, "Previous")) next.controls |= Previous;
       if (hasAction(list, "Next")) next.controls |= Next;
-      if (hasAction(list, "Seek") && next.position >= 0 && next.duration > 0 &&
-          !next.positionEstimated) next.controls |= Seek;
+      if (hasAction(list, "Seek") && next.position >= 0 && next.duration > 0 && !next.positionEstimated)
+        next.controls |= Seek;
     } else if (next.state == media.player.state) {
       next.controls |= media.player.controls & (Play | Pause | Previous | Next);
     }
@@ -189,7 +190,8 @@ void Upnp::poll() {
     if (refresh) {
       String reply;
       volumeValue = soap(renderUrl, renderType, "GetVolume", reply, "<Channel>Master</Channel>") ?
-                    xmlValue(reply, "CurrentVolume") : "";
+                        xmlValue(reply, "CurrentVolume") :
+                        "";
     }
     value = volumeValue;
   }
@@ -202,7 +204,8 @@ void Upnp::poll() {
     if (refresh) {
       String reply;
       muteValue = soap(renderUrl, renderType, "GetMute", reply, "<Channel>Master</Channel>") ?
-                  xmlValue(reply, "CurrentMute") : "";
+                      xmlValue(reply, "CurrentMute") :
+                      "";
     }
     value = muteValue;
   }
@@ -234,15 +237,17 @@ bool Upnp::command(Control action, int value) {
     case Pause: {
       const uint32_t start = millis();
       if (soap(transportUrl, transportType, action == Play ? "Play" : "Pause", reply,
-               action == Play ? "<Speed>1</Speed>" : "", 800)) return true;
+               action == Play ? "<Speed>1</Speed>" : "", 800))
+        return true;
       // A missed reply can still mean Play reached the speaker. Only retry status reads.
-      for (int attempt = 0; ; ++attempt) {
+      for (int attempt = 0;; ++attempt) {
         const uint32_t wait = attempt < 2 ? 120 : 350;
         if (action == Pause && attempt >= 2) break;
         if (action == Play && millis() - start >= PlayConfirmationMs - wait) break;
         delay(wait);
         if (soap(transportUrl, transportType, "GetTransportInfo", reply, "", 450) &&
-            xmlValue(reply, "CurrentTransportState") == (action == Play ? "PLAYING" : "PAUSED_PLAYBACK")) return true;
+            xmlValue(reply, "CurrentTransportState") == (action == Play ? "PLAYING" : "PAUSED_PLAYBACK"))
+          return true;
       }
       return false;
     }

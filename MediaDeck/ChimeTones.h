@@ -19,7 +19,7 @@ class ChimeCues {
     uint32_t now = 0;
     bool asleep = false, touched = false;
     bool online = false;
-    bool receiver = false;                  // A local receiver is listed.
+    bool receiver = false;                   // A local receiver is listed.
     bool output = false, noOutputs = false;  // What Spotify last confirmed about its outputs.
   };
   // Call this for every pass of the loop. Returns None unless something just changed.

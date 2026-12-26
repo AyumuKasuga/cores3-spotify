@@ -18,19 +18,21 @@ struct Tune {
   float peak;       // Of full scale, before the volume setting.
 };
 
-constexpr float C5 = 523.25f, D5 = 587.33f, G5 = 783.99f, A5 = 880.0f, C6 = 1046.5f, D6 = 1174.66f,
-                E6 = 1318.51f, G6 = 1567.98f, C7 = 2093.0f;
+constexpr float C5 = 523.25f, D5 = 587.33f, G5 = 783.99f, A5 = 880.0f, C6 = 1046.5f, D6 = 1174.66f, E6 = 1318.51f,
+                G6 = 1567.98f, C7 = 2093.0f;
 
 // All notes belong to C major pentatonic, so the chimes sound like one family.
-constexpr Note Found[] = {{0, G5, 0.7f, 200}, {120, C6, 0.8f, 220}, {240, E6, 1.0f, 300}};  // An opening arpeggio.
-constexpr Note Wake[] = {{0, A5, 0.6f, 160}, {55, E6, 1.0f, 230}};                          // A quick bright blink.
-constexpr Note WifiLost[] = {{0, E6, 0.8f, 170}, {190, C6, 0.8f, 190}, {380, G5, 0.9f, 260}};  // Walks down.
+constexpr Note Found[] = {{0, G5, 0.7f, 200}, {120, C6, 0.8f, 220}, {240, E6, 1.0f, 300}};      // An opening arpeggio.
+constexpr Note Wake[] = {{0, A5, 0.6f, 160}, {55, E6, 1.0f, 230}};                              // A quick bright blink.
+constexpr Note WifiLost[] = {{0, E6, 0.8f, 170}, {190, C6, 0.8f, 190}, {380, G5, 0.9f, 260}};   // Walks down.
 constexpr Note WifiBack[] = {{0, G5, 0.8f, 150}, {150, D6, 1.0f, 260}, {150, G6, 0.35f, 200}};  // Lands on a chord.
-constexpr Note Saved[] = {{0, E6, 0.7f, 90}, {65, G6, 0.8f, 110}, {130, C7, 0.9f, 190}};    // A tiny sparkle.
-constexpr Note Trouble[] = {{0, D5, 1.0f, 80}, {150, C5, 0.9f, 140}};                       // A soft "uh-oh".
+constexpr Note Saved[] = {{0, E6, 0.7f, 90}, {65, G6, 0.8f, 110}, {130, C7, 0.9f, 190}};        // A tiny sparkle.
+constexpr Note Trouble[] = {{0, D5, 1.0f, 80}, {150, C5, 0.9f, 140}};                           // A soft "uh-oh".
 
 template <size_t N>
-constexpr Tune tune(const Note (&notes)[N], uint16_t length, float peak) { return {notes, N, length, peak}; }
+constexpr Tune tune(const Note (&notes)[N], uint16_t length, float peak) {
+  return {notes, N, length, peak};
+}
 
 Tune tuneFor(Chime chime) {
   switch (chime) {
@@ -97,8 +99,8 @@ bool ChimeCues::arrived(const View& view) {
   }
   if (view.receiver || view.output) {
     // Spotify's list can be unknown for a while after an error. Only a confirmed empty list counts.
-    const bool fresh = !here && (!everHere || (timingAway && view.now - awaySince >= AwayMs &&
-                                               (view.receiver || sawNoOutputs)));
+    const bool fresh =
+        !here && (!everHere || (timingAway && view.now - awaySince >= AwayMs && (view.receiver || sawNoOutputs)));
     here = everHere = true;
     timingAway = false;
     return fresh;

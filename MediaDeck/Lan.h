@@ -52,10 +52,9 @@ bool tlsReady();
 // for every new one.
 void trustBundle(NetworkClientSecure& tls);
 bool localUrl(const String& url, const IPAddress& address);
-bool httpRead(const String& url, const String& body, const String& action, Stream& sink,
-              size_t maximum, int timeout);
-bool httpText(const String& url, const String& body, const String& action, String& text,
-              size_t maximum = 24576, int timeout = 650);
+bool httpRead(const String& url, const String& body, const String& action, Stream& sink, size_t maximum, int timeout);
+bool httpText(const String& url, const String& body, const String& action, String& text, size_t maximum = 24576,
+              int timeout = 650);
 
 int httpsText(const String& url, const char* method, const String& body, const String& contentType,
               const String& bearer, String& text, int& retryAfter);

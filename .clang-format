@@ -1,0 +1,13 @@
+# The generated headers opt out through MediaDeck/.clang-format-ignore.
+BasedOnStyle: Google
+ColumnLimit: 120
+AllowShortBlocksOnASingleLine: Always
+AllowShortIfStatementsOnASingleLine: AllIfsAndElse
+AllowShortCaseLabelsOnASingleLine: true
+AllowShortEnumsOnASingleLine: true
+AllowShortLoopsOnASingleLine: true
+BreakBeforeTernaryOperators: false
+DerivePointerAlignment: false
+EmptyLineBeforeAccessModifier: Leave
+IncludeBlocks: Preserve
+SortIncludes: Never

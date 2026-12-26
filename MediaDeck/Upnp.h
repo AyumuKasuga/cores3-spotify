@@ -24,7 +24,7 @@ class Upnp {
   bool observedStart = false;
   unsigned idleSamples = 0, failures = 0;
   bool describe();
-  bool soap(const String& url, const String& type, const char* action, String& reply,
-            const String& fields = "", int timeout = 650);
+  bool soap(const String& url, const String& type, const char* action, String& reply, const String& fields = "",
+            int timeout = 650);
   void clock(Player& player, int position, uint32_t now);
 };

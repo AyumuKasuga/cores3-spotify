@@ -28,13 +28,42 @@ constexpr uint32_t VolumeOpenMs = 5000;
 constexpr int SearchTop = 48, SearchRow = 44;
 
 enum class Local {
-  None, NextDevice, Spotify, LocalDevices, SpotifyTab,
-  SpotifyItem, SpotifyPage, SpotifyLink, SpotifyDevice, VolumeToggle,
-  SearchOpen, SearchBack, SearchEdit, SearchMic, SearchKey, SearchSubmit, SearchMore,
+  None,
+  NextDevice,
+  Spotify,
+  LocalDevices,
+  SpotifyTab,
+  SpotifyItem,
+  SpotifyPage,
+  SpotifyLink,
+  SpotifyDevice,
+  VolumeToggle,
+  SearchOpen,
+  SearchBack,
+  SearchEdit,
+  SearchMic,
+  SearchKey,
+  SearchSubmit,
+  SearchMore,
   // Everything from OpenSettings to UpdateInstall is handled by settingsAction().
-  OpenSettings, CloseSettings, SettingsPage, BrightnessPreset,
-  WifiAdd, WifiPick, WifiForget, WifiRescan, WifiPage, WifiKey, WifiJoin,
-  StandbyChoice, SoundChoice, SpotifyUnlink, SpotifyClearOutput, VoiceForget, UpdateCheck, UpdateInstall
+  OpenSettings,
+  CloseSettings,
+  SettingsPage,
+  BrightnessPreset,
+  WifiAdd,
+  WifiPick,
+  WifiForget,
+  WifiRescan,
+  WifiPage,
+  WifiKey,
+  WifiJoin,
+  StandbyChoice,
+  SoundChoice,
+  SpotifyUnlink,
+  SpotifyClearOutput,
+  VoiceForget,
+  UpdateCheck,
+  UpdateInstall
 };
 inline bool settingsLocal(Local local) { return local >= Local::OpenSettings && local <= Local::UpdateInstall; }
 // The area that lights up while a finger is on a control. Without a size, nothing does.
@@ -102,8 +131,8 @@ void titleLines(const String& title, int baseline, int width);
 void localHit(int x, int y, int w, int h, Local local, int value = 0, Look look = {});
 void card(int x, int y, int width, int height, uint32_t color = Panel);
 // A labeled button. Its touch area reaches `reach` px past the edges.
-void button(int x, int y, int width, int height, const char* label, uint32_t color, uint32_t ink,
-            Local action, int value = 0, int reach = 4);
+void button(int x, int y, int width, int height, const char* label, uint32_t color, uint32_t ink, Local action,
+            int value = 0, int reach = 4);
 void backButton(Local action, int value = 0);
 void pageHeader(const String& title, Local back, int value = 0);
 // Back and More below a list of pages.

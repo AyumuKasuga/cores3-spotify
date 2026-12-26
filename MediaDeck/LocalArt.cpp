@@ -30,8 +30,8 @@ class ArtBuffer : public Sink {
     if (count > MaxArt - image.size) return 0;
     if (image.size + count > capacity) {
       const size_t wanted = std::min(MaxArt, std::max(capacity * 2, image.size + count + 4096));
-      auto* resized = static_cast<uint8_t*>(
-          heap_caps_realloc(image.bytes, wanted, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+      auto* resized =
+          static_cast<uint8_t*>(heap_caps_realloc(image.bytes, wanted, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
       if (!resized) return 0;
       image.bytes = resized;
       capacity = wanted;
@@ -99,7 +99,7 @@ void artworkTask(void*) {
     xSemaphoreGive(cacheLock);
   }
 }
-}
+}  // namespace
 
 void startArtwork() {
   cacheLock = xSemaphoreCreateMutex();
@@ -112,8 +112,7 @@ void startArtwork() {
 }
 
 std::shared_ptr<const Artwork> artworkFor(const String& url) {
-  if (!requests || url.length() > 900 ||
-      (!url.startsWith("https://") && !url.startsWith("http://"))) return {};
+  if (!requests || url.length() > 900 || (!url.startsWith("https://") && !url.startsWith("http://"))) return {};
   if (url.startsWith("https://") && !tlsReady()) return {};
   xSemaphoreTake(cacheLock, portMAX_DELAY);
   const uint32_t now = millis();
@@ -124,8 +123,9 @@ std::shared_ptr<const Artwork> artworkFor(const String& url) {
       entry = &candidate;
       break;
     }
-    if (!candidate.pending && (!oldest || candidate.url.isEmpty() ||
-        (!oldest->url.isEmpty() && now - candidate.used > now - oldest->used))) oldest = &candidate;
+    if (!candidate.pending &&
+        (!oldest || candidate.url.isEmpty() || (!oldest->url.isEmpty() && now - candidate.used > now - oldest->used)))
+      oldest = &candidate;
   }
   if (!entry && oldest && uxQueueSpacesAvailable(requests)) {
     *oldest = Entry{};

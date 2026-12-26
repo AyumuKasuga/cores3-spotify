@@ -118,7 +118,10 @@ void homePage() {
     SettingsScreen target;
   } tiles[] = {
       {Icon::Sun, "Brightness", String(brightness) + "%", SettingsScreen::Brightness},
-      {Icon::Wifi, "Wi-Fi", !wifi.ssid.isEmpty() ? wifi.ssid : wifi.saved.empty() ? "Set up" : "Not connected",
+      {Icon::Wifi, "Wi-Fi",
+       !wifi.ssid.isEmpty() ? wifi.ssid :
+       wifi.saved.empty()   ? "Set up" :
+                              "Not connected",
        SettingsScreen::Wifi},
       {Icon::Moon, "Standby", standbyName(), SettingsScreen::Standby},
       {Icon::Bell, "Sounds", soundName(), SettingsScreen::Sounds},
@@ -132,7 +135,8 @@ void homePage() {
     card(x, y, width, height);
     icon(tile.shape, x + 23, y + height / 2, Ice);
     text(tile.name, x + 44, y + 27, width - 50, Body, White);
-    text(tile.value, x + 44, y + 44, width - 50, Caption, tile.target == SettingsScreen::Software && update ? Gold : Muted);
+    text(tile.value, x + 44, y + 44, width - 50, Caption,
+         tile.target == SettingsScreen::Software && update ? Gold : Muted);
     localHit(x, y, width + gap, height + gap, Local::SettingsPage, int(tile.target), {x, y, width, height, 10});
   }
 }
@@ -242,7 +246,8 @@ void accountsPage() {
   header("Accounts");
   card(Margin, ListTop, ContentWidth, 100);
   text("Spotify", 26, 72, 160, Body, White);
-  text(account.linked ? "Linked" : "Link it from a computer over USB", 26, 90, 270, Caption, account.linked ? Green : Muted);
+  text(account.linked ? "Linked" : "Link it from a computer over USB", 26, 90, 270, Caption,
+       account.linked ? Green : Muted);
   if (account.linked) smallButton(204, 60, 92, "Unlink", Local::SpotifyUnlink, 0);
   fill(26, 102, 268, 1, Button);
   const bool output = !account.output.isEmpty();
@@ -313,14 +318,14 @@ bool slideBrightness(int x) {
 }
 
 void saveBrightness() {
-  brightnessSaveFailed = brightness != savedBrightness &&
-                         displayPreferences.putUChar("brightness", brightness) != sizeof(uint8_t);
+  brightnessSaveFailed =
+      brightness != savedBrightness && displayPreferences.putUChar("brightness", brightness) != sizeof(uint8_t);
   if (!brightnessSaveFailed) savedBrightness = brightness;
 }
 
 bool brightnessHit(int x, int y) {
-  return showingSettings && screen == SettingsScreen::Brightness && x >= 12 && x < 308 &&
-         y >= BrightnessHitTop && y < BrightnessHitBottom;
+  return showingSettings && screen == SettingsScreen::Brightness && x >= 12 && x < 308 && y >= BrightnessHitTop &&
+         y < BrightnessHitBottom;
 }
 
 void settingsView() {
@@ -335,7 +340,8 @@ void settingsView() {
         password = "";
       } else {
         showToast(wifi.join == WifiJoin::WrongPassword ? "Wrong password" :
-                  wifi.join == WifiJoin::NotFound ? "Network not found" : "Couldn't connect");
+                  wifi.join == WifiJoin::NotFound      ? "Network not found" :
+                                                         "Couldn't connect");
         if (!chosen.secure) screen = SettingsScreen::WifiScan;
       }
     }

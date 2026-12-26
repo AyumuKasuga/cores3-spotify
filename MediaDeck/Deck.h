@@ -24,15 +24,10 @@ struct Player {
   unsigned controls = 0, protocols = 0;
   std::shared_ptr<const Artwork> art;
 
-  bool active() const {
-    return state == "playing" || state == "paused" || state == "buffering" || state == "live";
-  }
+  bool active() const { return state == "playing" || state == "paused" || state == "buffering" || state == "live"; }
 };
 
-enum Control : unsigned {
-  Play = 1, Pause = 2, Previous = 4, Next = 8, Seek = 16,
-  Volume = 32, Mute = 64, Like = 256
-};
+enum Control : unsigned { Play = 1, Pause = 2, Previous = 4, Next = 8, Seek = 16, Volume = 32, Mute = 64, Like = 256 };
 
 struct Frame {
   std::vector<Player> players;
@@ -56,8 +51,8 @@ int wifiRssi();
 
 enum class WifiJoin { Idle, Joining, Joined, WrongPassword, NotFound, Failed };
 struct WifiState {
-  String ssid, ip;              // The connected network, if any.
-  std::vector<String> saved;    // Saved networks, most recent first.
+  String ssid, ip;                 // The connected network, if any.
+  std::vector<String> saved;       // Saved networks, most recent first.
   std::vector<WifiSighting> scan;  // Last scan, strongest first, one entry per SSID.
   bool scanning = false;
   WifiJoin join = WifiJoin::Idle;

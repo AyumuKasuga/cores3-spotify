@@ -39,7 +39,8 @@ struct Pixels {
   int width, height;
   uint8_t* data;
   Pixels(int width, int height)
-      : width(width), height(height),
+      : width(width),
+        height(height),
         data(static_cast<uint8_t*>(heap_caps_malloc(width * height * 3, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT))) {}
   Pixels(const Pixels&) = delete;
   Pixels& operator=(const Pixels&) = delete;
@@ -140,7 +141,8 @@ void soften(const Pixels& from, const Pixels& small) {
     }
   };
   for (int round = 0; round < passes; ++round) {
-    for (int y = 0; y < small.height; ++y) for (int c = 0; c < 3; ++c) pass(small.row(y) + c, small.width, 3);
+    for (int y = 0; y < small.height; ++y)
+      for (int c = 0; c < 3; ++c) pass(small.row(y) + c, small.width, 3);
     for (int x = 0; x < small.width * 3; ++x) pass(small.data + x, small.height, small.width * 3);
   }
 }
@@ -176,7 +178,8 @@ void shade(const Pixels& pixels, const Pixels& blurred) {
         int art = *out;
         if (soft) {
           const int blur = ((above[left + c] * (8 - partX) + above[right + c] * partX) * (8 - partY) +
-                            (below[left + c] * (8 - partX) + below[right + c] * partX) * partY) >> 6;
+                            (below[left + c] * (8 - partX) + below[right + c] * partX) * partY) >>
+                           6;
           art = (art * (256 - soft) + blur * soft) >> 8;
         }
         *out = (art * strength + int(ui::Base >> (16 - c * 8) & 255) * (256 - strength)) >> 8;
@@ -203,10 +206,10 @@ void glow(const Pixels& pixels) {
 // Converts to the display's 16-bit colors. Ordered dithering hides the steps that dark gradients
 // would otherwise show.
 void pack(const Pixels& pixels, uint16_t* out) {
-  static constexpr uint8_t order[8][8] = {
-      {0, 32, 8, 40, 2, 34, 10, 42}, {48, 16, 56, 24, 50, 18, 58, 26}, {12, 44, 4, 36, 14, 46, 6, 38},
-      {60, 28, 52, 20, 62, 30, 54, 22}, {3, 35, 11, 43, 1, 33, 9, 41}, {51, 19, 59, 27, 49, 17, 57, 25},
-      {15, 47, 7, 39, 13, 45, 5, 37}, {63, 31, 55, 23, 61, 29, 53, 21}};
+  static constexpr uint8_t order[8][8] = {{0, 32, 8, 40, 2, 34, 10, 42},  {48, 16, 56, 24, 50, 18, 58, 26},
+                                          {12, 44, 4, 36, 14, 46, 6, 38}, {60, 28, 52, 20, 62, 30, 54, 22},
+                                          {3, 35, 11, 43, 1, 33, 9, 41},  {51, 19, 59, 27, 49, 17, 57, 25},
+                                          {15, 47, 7, 39, 13, 45, 5, 37}, {63, 31, 55, 23, 61, 29, 53, 21}};
   const uint8_t* in = pixels.data;
   for (int y = 0; y < pixels.height; ++y) {
     for (int x = 0; x < pixels.width; ++x, in += 3) {
@@ -222,8 +225,8 @@ std::shared_ptr<const Picture> packed(const Pixels& pixels) {
   auto picture = std::make_shared<Picture>();
   picture->width = pixels.width;
   picture->height = pixels.height;
-  picture->pixels = static_cast<uint16_t*>(
-      heap_caps_malloc(pixels.width * pixels.height * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  picture->pixels =
+      static_cast<uint16_t*>(heap_caps_malloc(pixels.width * pixels.height * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   if (!picture->pixels) return {};
   pack(pixels, picture->pixels);
   return picture;
@@ -238,7 +241,8 @@ std::shared_ptr<const Picture> paint(const Artwork& image, PictureKind kind) {
   {
     // The decoder halves images well but skips pixels at other scales, so it only halves here.
     int halvings = 0;
-    while (halvings < 3 && int(image.width >> (halvings + 1)) >= width && int(image.height >> (halvings + 1)) >= height) {
+    while (halvings < 3 && int(image.width >> (halvings + 1)) >= width &&
+           int(image.height >> (halvings + 1)) >= height) {
       ++halvings;
     }
     const float scale = 1.0f / (1 << halvings);
@@ -314,13 +318,16 @@ void startPictures() {
     }
   }
   for (size_t i = 0; i < std::size(slots); ++i) {
-    slots[i].kind = i < Backdrops ? PictureKind::Backdrop : i < Backdrops + Covers ? PictureKind::Cover : PictureKind::Row;
+    slots[i].kind = i < Backdrops          ? PictureKind::Backdrop :
+                    i < Backdrops + Covers ? PictureKind::Cover :
+                                             PictureKind::Row;
   }
   lock = xSemaphoreCreateMutex();
   // The stack is in PSRAM because TLS needs the internal RAM. The display loop runs on the other
   // core, so decoding doesn't slow it down.
   if (lock && xTaskCreatePinnedToCoreWithCaps(pictureTask, "pictures", 10240, nullptr, tskIDLE_PRIORITY, &painter, 0,
-                                              MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS) return;
+                                              MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS)
+    return;
   painter = nullptr;
 }
 

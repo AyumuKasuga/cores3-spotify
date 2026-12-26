@@ -36,7 +36,7 @@ void* tlsAlloc(size_t count, size_t size) {
   return heap_caps_calloc_prefer(count, size, 2, large ? External : Internal, large ? Internal : External);
 }
 
-}
+}  // namespace
 
 bool tlsReady() {
 #ifdef CONFIG_MBEDTLS_HAVE_TIME_DATE
@@ -60,12 +60,12 @@ bool localUrl(const String& url, const IPAddress& address) {
   if (!origin.startsWith(peer + ":")) return false;
   const String port = origin.substring(peer.length() + 1);
   if (port.isEmpty() || port.length() > 5) return false;
-  for (char digit : port) if (digit < '0' || digit > '9') return false;
+  for (char digit : port)
+    if (digit < '0' || digit > '9') return false;
   return port.toInt() > 0 && port.toInt() <= 65535;
 }
 
-bool httpRead(const String& url, const String& body, const String& action, Stream& sink,
-              size_t maximum, int timeout) {
+bool httpRead(const String& url, const String& body, const String& action, Stream& sink, size_t maximum, int timeout) {
   if (!url.startsWith("http://")) return false;
   NetworkClient tcp;
   HTTPClient http;
@@ -86,8 +86,7 @@ bool httpRead(const String& url, const String& body, const String& action, Strea
   return http.writeToStream(&sink) >= 0 && code == HTTP_CODE_OK;
 }
 
-bool httpText(const String& url, const String& body, const String& action, String& text,
-              size_t maximum, int timeout) {
+bool httpText(const String& url, const String& body, const String& action, String& text, size_t maximum, int timeout) {
   text = "";
   BoundedString sink(text, maximum);
   return httpRead(url, body, action, sink, maximum, timeout);
@@ -133,7 +132,7 @@ class Discard : public Sink {
  public:
   size_t write(const uint8_t*, size_t size) override { return size; }
 };
-}
+}  // namespace
 
 int httpsText(const String& url, const char* method, const String& body, const String& contentType,
               const String& bearer, String& text, int& retryAfter) {
@@ -236,8 +235,8 @@ bool artRead(const String& url, Stream& sink, size_t maximum) {
       rsa = false;
       continue;
     }
-    const bool complete = code == HTTP_CODE_OK && link.http.getSize() <= int(maximum) &&
-                          link.http.writeToStream(&sink) >= 0;
+    const bool complete =
+        code == HTTP_CODE_OK && link.http.getSize() <= int(maximum) && link.http.writeToStream(&sink) >= 0;
     if (!complete) break;
     link.http.end();
     return true;

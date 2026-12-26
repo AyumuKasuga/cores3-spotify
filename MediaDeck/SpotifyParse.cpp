@@ -21,13 +21,15 @@ String spotifyEncode(const String& value) {
 bool spotifyUri(const String& uri, const char* type) {
   const String prefix = String("spotify:") + type + ":";
   if (!uri.startsWith(prefix) || uri.length() != prefix.length() + 22) return false;
-  for (size_t i = prefix.length(); i < uri.length(); ++i) if (!isalnum(uint8_t(uri[i]))) return false;
+  for (size_t i = prefix.length(); i < uri.length(); ++i)
+    if (!isalnum(uint8_t(uri[i]))) return false;
   return true;
 }
 
 bool validClientId(const String& value) {
   if (value.length() != 32) return false;
-  for (char c : value) if (!isxdigit(uint8_t(c))) return false;
+  for (char c : value)
+    if (!isxdigit(uint8_t(c))) return false;
   return true;
 }
 

@@ -44,7 +44,8 @@ struct TrackChange {
 Player* findPlayer(bool fromSpotify, const String& id) {
   if (fromSpotify) return spotify && spotify->player.id == id ? &spotify->player : nullptr;
   if (!model) return nullptr;
-  for (Player& player : model->players) if (player.id == id) return &player;
+  for (Player& player : model->players)
+    if (player.id == id) return &player;
   return nullptr;
 }
 
@@ -98,7 +99,7 @@ void undo() {
 bool send(bool fromSpotify, const String& id, Control control, int value) {
   if (fromSpotify) {
     return spotifyPending = control == Like ? spotifyToggleTrack(spotify ? spotify->trackUri : "") :
-                                             spotifyControl(id, control, value);
+                                              spotifyControl(id, control, value);
   }
   return pending = queueControl(id, control, value);
 }
@@ -186,8 +187,9 @@ bool sendControl(const Player& player, Control control, int value) {
   }
   if (busy) {
     // Coalesce rapid volume taps into one follow-up command instead of dropping them.
-    if ((control != Volume && control != Mute) || !trackChange.id.isEmpty() ||
-        !expected.active || expected.spotify != fromSpotify || expected.id != player.id) return false;
+    if ((control != Volume && control != Mute) || !trackChange.id.isEmpty() || !expected.active ||
+        expected.spotify != fromSpotify || expected.id != player.id)
+      return false;
     deferred = {true, fromSpotify, player.id, control, value};
     expected.control = control;
     expected.value = value;

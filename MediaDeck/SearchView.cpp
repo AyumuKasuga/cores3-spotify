@@ -27,9 +27,7 @@ const char* voiceNote(VoiceStatus status) {
 }
 }  // namespace
 
-bool searchShowing() {
-  return showingSpotify && spotifyTab == SpotifyPage::Search;
-}
+bool searchShowing() { return showingSpotify && spotifyTab == SpotifyPage::Search; }
 
 bool voiceBusy() {
   const auto status = voiceStatus();
@@ -47,7 +45,8 @@ void submitSearch(String query) {
 }
 
 void searchMore() {
-  if (!searchBusy && spotify && !spotify->retry.left(millis()) && spotify->page == SpotifyPage::Search && spotify->more && spotifyMoreSearch()) {
+  if (!searchBusy && spotify && !spotify->retry.left(millis()) && spotify->page == SpotifyPage::Search &&
+      spotify->more && spotifyMoreSearch()) {
     searchBusy = true;
   }
 }
@@ -65,8 +64,11 @@ void itemRow(const SpotifyItem& item, int index, int y, int height, int top) {
   } else {
     icon(Icon::Note, Margin + 19, middleY, Line);
   }
-  const char* kind = item.type == "track" ? "Song" : item.type == "album" ? "Album" : item.type == "artist" ? "Artist" :
-                     item.type == "playlist" ? "Playlist" : "";
+  const char* kind = item.type == "track"    ? "Song" :
+                     item.type == "album"    ? "Album" :
+                     item.type == "artist"   ? "Artist" :
+                     item.type == "playlist" ? "Playlist" :
+                                               "";
   String detail = kind;
   if (*kind && !item.subtitle.isEmpty()) detail += " · ";
   detail += item.subtitle;
@@ -78,7 +80,8 @@ void itemRow(const SpotifyItem& item, int index, int y, int height, int top) {
     text(detail, left, middleY + 14, width, Caption, Muted);
   }
   const int from = std::max(top, y);
-  localHit(Margin, from, ContentWidth, std::min(H, y + height + 3) - from, Local::SpotifyItem, index, {Margin, y, ContentWidth, height, 10});
+  localHit(Margin, from, ContentWidth, std::min(H, y + height + 3) - from, Local::SpotifyItem, index,
+           {Margin, y, ContentWidth, height, 10});
 }
 
 // The field and microphone stay in place while the page below them changes.
@@ -128,8 +131,8 @@ void searchView() {
     center(voiceNote(voice), 160, middle(Body, 124), Body, Muted);
     return;
   }
-  const SpotifyFrame* view = spotify && spotify->page == SpotifyPage::Search &&
-                             spotify->searchQuery == searchText ? spotify.get() : nullptr;
+  const SpotifyFrame* view =
+      spotify && spotify->page == SpotifyPage::Search && spotify->searchQuery == searchText ? spotify.get() : nullptr;
   const uint32_t wait = view ? view->retry.left(millis()) : 0;
   if (!view || view->items.empty()) {
     const char* spoken = searchVoice ? voiceNote(voice) : "";
@@ -164,9 +167,12 @@ void searchView() {
   }
   const int footer = SearchTop + int(view->items.size()) * SearchRow - searchScroll;
   if (view->more && footer < H) {
-    center(wait ? spotifyNote(view->status) : searchBusy ? "Loading more" : "More results",
+    center(wait       ? spotifyNote(view->status) :
+           searchBusy ? "Loading more" :
+                        "More results",
            160, middle(Caption, footer + SearchRow / 2), Caption, Ice);
-    localHit(Margin, footer, ContentWidth, SearchRow, Local::SearchMore, 0, {Margin, footer, ContentWidth, SearchRow - 3, 10});
+    localHit(Margin, footer, ContentWidth, SearchRow, Local::SearchMore, 0,
+             {Margin, footer, ContentWidth, SearchRow - 3, 10});
   }
   clipRows();
   if (view->status == SpotifyStatus::ChooseDevice) {

@@ -49,7 +49,8 @@ void drawBackdrop(const Player& player, bool preview) {
 // One dot per receiver below its name, like the pages of a home screen.
 void pageDots(int x, int y) {
   const size_t shown = std::min<size_t>(devices.size(), 12);
-  for (size_t i = 0; i < shown; ++i) circle(x + 2.5f + i * 9, y, 2.5f, White, i == std::min(selected, shown - 1) ? 255 : 88);
+  for (size_t i = 0; i < shown; ++i)
+    circle(x + 2.5f + i * 9, y, 2.5f, White, i == std::min(selected, shown - 1) ? 255 : 88);
 }
 
 // A control without a background of its own. The highlight under a finger shows its size.
@@ -68,9 +69,7 @@ void bareButton(const Player& p, int x, int y, Icon shape, Control action, bool 
 
 bool artworkFading() { return fadeStarted != 0; }
 
-bool connected() {
-  return connectionStatus() == Connection::Synced && model && millis() - model->sampled < 8000;
-}
+bool connected() { return connectionStatus() == Connection::Synced && model && millis() - model->sampled < 8000; }
 
 bool spotifyFresh() {
   return spotify && spotify->status == SpotifyStatus::Ready && spotify->sampled && millis() - spotify->sampled < 14000;
@@ -191,8 +190,8 @@ const Player* spotifyRenderer() {
   for (const Player* local : devices) {
     const bool matchingArtist = !local->detail.isEmpty() && local->detail.equalsIgnoreCase(remote.detail);
     const bool matchingArtwork = !local->artKey.isEmpty() && local->artKey == remote.artKey;
-    const bool samePlayback = spotifySource(*local) && local->active() &&
-                              sameSpotifyTrack(*local, remote) && (matchingArtist || matchingArtwork);
+    const bool samePlayback = spotifySource(*local) && local->active() && sameSpotifyTrack(*local, remote) &&
+                              (matchingArtist || matchingArtwork);
     if (name.isEmpty() ? !samePlayback : !name.equalsIgnoreCase(local->name)) continue;
     if (match) return nullptr;
     match = local;
@@ -204,7 +203,9 @@ void full(const Player& p, const Player& playback, bool preview) {
   drawBackdrop(p, preview);
 
   const bool idle = p.state == "idle" && playback.title.isEmpty();
-  const String title = idle ? "Nothing playing" : playback.title.isEmpty() && spotifySource(p) ? "Now playing" : track(playback);
+  const String title = idle                                         ? "Nothing playing" :
+                       playback.title.isEmpty() && spotifySource(p) ? "Now playing" :
+                                                                      track(playback);
   String source = p.source == title || spotifySource(p) ? "" : p.source;
   if (p.state == "buffering" || p.state == "live") {
     if (!source.isEmpty()) source += " · ";

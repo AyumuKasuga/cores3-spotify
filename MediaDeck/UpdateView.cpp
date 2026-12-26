@@ -31,9 +31,7 @@ void updatePanel() {
       line("Updates come from GitHub releases", Muted);
       updateButton("Check for updates", Local::UpdateCheck);
       break;
-    case UpdatePhase::Checking:
-      line("Checking for updates", Muted);
-      break;
+    case UpdatePhase::Checking: line("Checking for updates", Muted); break;
     case UpdatePhase::UpToDate:
       line("Up to date. Latest release: " + status.latest, Green);
       updateButton("Check again", Local::UpdateCheck);
@@ -50,9 +48,7 @@ void updatePanel() {
       progressBar(26, 184, 268, status.progress / 100.0f, 6, Ice);
       text("Keep the power connected", 26, 212, 268, Caption, Dim);
       break;
-    case UpdatePhase::Restarting:
-      line("Installed. Restarting", Green);
-      break;
+    case UpdatePhase::Restarting: line("Installed. Restarting", Green); break;
     case UpdatePhase::Failed:
       line(status.error, Gold);
       updateButton("Try again", status.latest.isEmpty() ? Local::UpdateCheck : Local::UpdateInstall);

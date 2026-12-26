@@ -101,7 +101,8 @@ void shape(float x, float y, float width, float height, float radius, uint32_t c
     if (from >= to) continue;
     const uint32_t weight = lroundf(strength * std::clamp(radius + 0.5f - down, 0.0f, 1.0f));
     if (weight >= 32) std::fill(row + from, row + to, ink.solid);
-    else for (int column = from; column < to; ++column) ink.put(row[column], weight);
+    else
+      for (int column = from; column < to; ++column) ink.put(row[column], weight);
   }
 }
 
@@ -118,7 +119,8 @@ void ring(float x, float y, float radius, float thickness, float from, float to,
     return std::pair<float, float>(x + sinf(turn) * radius, y - cosf(turn) * radius);
   };
   const auto start = capAt(from), end = capAt(to);
-  for (int line = std::max(clipTop, int(floorf(y - outer))); line < std::min(clipBottom, int(ceilf(y + outer))); ++line) {
+  for (int line = std::max(clipTop, int(floorf(y - outer))); line < std::min(clipBottom, int(ceilf(y + outer)));
+       ++line) {
     for (int column = std::max(0, int(floorf(x - outer))); column < std::min(W, int(ceilf(x + outer))); ++column) {
       const float dx = column + 0.5f - x, dy = line + 0.5f - y;
       const float distance = sqrtf(dx * dx + dy * dy);
@@ -138,7 +140,8 @@ void ring(float x, float y, float radius, float thickness, float from, float to,
 
 void icon(Icon icon, int centerX, int centerY, uint32_t color, int alpha) {
   const IconMask& entry = IconMasks[size_t(icon)];
-  mask(IconBits + entry.offset, centerX - entry.size / 2, centerY - entry.size / 2, entry.size, entry.size, color, alpha);
+  mask(IconBits + entry.offset, centerX - entry.size / 2, centerY - entry.size / 2, entry.size, entry.size, color,
+       alpha);
 }
 
 void picture(const uint16_t* pixels, int width, int height, int x, int y, int radius, int alpha) {

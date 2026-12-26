@@ -224,9 +224,10 @@ void render() {
 #endif
   hits.clear();
   devices.clear();
-  if (model) for (const Player& p : model->players) {
-    if (p.active() || p.controls) devices.push_back(&p);
-  }
+  if (model)
+    for (const Player& p : model->players) {
+      if (p.active() || p.controls) devices.push_back(&p);
+    }
 #ifdef MEDIADECK_DIAGNOSTICS
   for (const Player& p : demoPlayers) devices.push_back(&p);
 #endif
@@ -234,15 +235,14 @@ void render() {
     const int comparison = a->name.compareTo(b->name);
     return comparison ? comparison < 0 : a->id.compareTo(b->id) < 0;
   });
-  const auto manual = std::find_if(devices.begin(), devices.end(),
-                                  [](const Player* p) { return p->id == focus; });
+  const auto manual = std::find_if(devices.begin(), devices.end(), [](const Player* p) { return p->id == focus; });
   if (manual != devices.end()) {
     selected = manual - devices.begin();
   } else {
     focus = "";
-    selected = std::min_element(devices.begin(), devices.end(), [](const Player* a, const Player* b) {
-      return priority(*a) < priority(*b);
-    }) - devices.begin();
+    selected = std::min_element(devices.begin(), devices.end(),
+                                [](const Player* a, const Player* b) { return priority(*a) < priority(*b); }) -
+               devices.begin();
   }
 
   const Player* local = devices.empty() ? nullptr : devices[selected];
@@ -253,8 +253,7 @@ void render() {
   spotifyWatchLocal(!showingSpotify && localSpotify);
   const bool usingSearch = searchShowing() && (voiceBusy() || searchEditing || searchBusy);
   const uint32_t now = millis();
-  const bool localPlaying = std::any_of(devices.begin(), devices.end(),
-                                        [](const Player* p) { return playing(*p); });
+  const bool localPlaying = std::any_of(devices.begin(), devices.end(), [](const Player* p) { return playing(*p); });
   const bool spotifyPlaying = spotifyFresh() && playing(spotify->player);
   const bool busy = usingSearch || pending || spotifyPending;
   const bool noOutputs = online && !busy && !local && lastOutputs == SpotifyOutputs::Empty;
@@ -338,8 +337,7 @@ void tap(int x, int y) {
       } else if (settingsLocal(action)) {
         settingsAction(action, index);
       } else if ((action == Local::SearchOpen && !spotifyPending) || action == Local::SearchBack ||
-                 action == Local::SearchEdit ||
-                 action == Local::SearchMic || action == Local::SearchKey ||
+                 action == Local::SearchEdit || action == Local::SearchMic || action == Local::SearchKey ||
                  action == Local::SearchSubmit || action == Local::SearchMore) {
         searchAction(action, index);
       } else if (action == Local::Spotify || (action == Local::SpotifyTab && !spotifyPending)) {
@@ -355,11 +353,11 @@ void tap(int x, int y) {
       } else if (action == Local::SpotifyLink) {
         if (!openSpotifyLink.isEmpty()) openSpotifyLink = "";
         else if (spotify) openSpotifyLink = spotify->spotifyLink;
-      } else if (action == Local::SpotifyItem && spotify && !spotifyPending &&
-                 !searchBusy && index >= 0 && size_t(index) < spotify->items.size()) {
+      } else if (action == Local::SpotifyItem && spotify && !spotifyPending && !searchBusy && index >= 0 &&
+                 size_t(index) < spotify->items.size()) {
         spotifyStarting = spotifyPending = spotifyPlayItem(spotify->items[index].uri);
-      } else if (action == Local::SpotifyDevice && spotify && !spotifyPending &&
-                 index >= 0 && size_t(index) < spotify->devices.size()) {
+      } else if (action == Local::SpotifyDevice && spotify && !spotifyPending && index >= 0 &&
+                 size_t(index) < spotify->devices.size()) {
         spotifyPending = spotifySelectDevice(spotify->devices[index].id);
       } else if (action == Local::SpotifyPage && spotify && !spotifyPending) {
         const int offset = spotify->offset + index;
@@ -397,7 +395,8 @@ bool repeats(const Hit* hit) {
 
 bool turnPage(int direction) {
   if (!showingSpotify || !spotify || spotifyPending || spotify->page != spotifyTab || searchShowing() ||
-      spotifyTab == SpotifyPage::NowPlaying || !openSpotifyLink.isEmpty()) return false;
+      spotifyTab == SpotifyPage::NowPlaying || !openSpotifyLink.isEmpty())
+    return false;
   if (direction > 0 ? !spotify->more : spotify->offset <= 0) return false;
   const int offset = std::max(0, spotify->offset + direction * SpotifyPageSize);
   spotify.reset();
@@ -599,7 +598,8 @@ void updateDeck() {
   if (workerStalled()) ESP.restart();
   updateKeepHealthy();
   const auto detail = M5.Touch.getDetail();
-  Touch touch{detail.isPressed(), detail.wasPressed(), detail.wasReleased(), detail.x, detail.y, detail.base_x, detail.base_y};
+  Touch touch{detail.isPressed(), detail.wasPressed(), detail.wasReleased(), detail.x,
+              detail.y,           detail.base_x,       detail.base_y};
 #ifdef MEDIADECK_DIAGNOSTICS
   if (simulating) {
     touch = simulated;
@@ -664,7 +664,8 @@ void updateDeck() {
     changed = true;
   }
   if (changed) applyExpected();
-  if (changed || connectionStatus() != lastConnection || spotifyOutputs() != lastOutputs || millis() - drawn >= 1000 || animating()) {
+  if (changed || connectionStatus() != lastConnection || spotifyOutputs() != lastOutputs || millis() - drawn >= 1000 ||
+      animating()) {
     lastConnection = connectionStatus();
     render();
   }
@@ -682,9 +683,8 @@ void updateDeck() {
 }
 
 void sendDisplayStatus() {
-  Serial.printf("OK STATUS %u %u %u %u %s\n", unsigned(connectionStatus()),
-                model ? unsigned(model->players.size()) : 0, unsigned(selected), 1u,
-                devices.empty() ? "" : devices[selected]->id.c_str());
+  Serial.printf("OK STATUS %u %u %u %u %s\n", unsigned(connectionStatus()), model ? unsigned(model->players.size()) : 0,
+                unsigned(selected), 1u, devices.empty() ? "" : devices[selected]->id.c_str());
 }
 
 // Why the CoreS3 last started. "watchdog" and "crash" point to a problem.
@@ -720,7 +720,9 @@ void sendDisplayState() {
   esp_ota_img_states_t image;
   firmware["slot"] = running ? running->label : "";
   if (running && esp_ota_get_state_partition(running, &image) == ESP_OK) {
-    firmware["state"] = image == ESP_OTA_IMG_PENDING_VERIFY ? "on probation" : image == ESP_OTA_IMG_VALID ? "valid" : "other";
+    firmware["state"] = image == ESP_OTA_IMG_PENDING_VERIFY ? "on probation" :
+                        image == ESP_OTA_IMG_VALID          ? "valid" :
+                                                              "other";
   }
   if (spotify) {
     auto info = data["spotify_api"].to<JsonObject>();

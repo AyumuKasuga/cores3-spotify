@@ -10,7 +10,9 @@ std::vector<Hit> hits;
 
 namespace {
 template <size_t N>
-constexpr Font::Masks masks(const Glyph (&glyphs)[N], const uint8_t* bits, int phases) { return {glyphs, N, bits, phases}; }
+constexpr Font::Masks masks(const Glyph (&glyphs)[N], const uint8_t* bits, int phases) {
+  return {glyphs, N, bits, phases};
+}
 constexpr Font::Bitmaps wideTitle{WideTitleCodes, std::size(WideTitleCodes), WideTitleBits, 24};
 constexpr Font::Bitmaps wideLabel{WideLabelCodes, std::size(WideLabelCodes), WideLabelBits, 16};
 }  // namespace
@@ -40,7 +42,8 @@ String clean(const String& value) {
   for (unsigned at = 0; at < shown.length();) {
     const unsigned start = at;
     const uint32_t code = nextCodepoint(shown, at);
-    const bool symbol = (code >= 0x2B0 && code < 0x300) || (code >= 0x2000 && code < 0x2E80) || (code >= 0xE000 && code < 0xF900);
+    const bool symbol =
+        (code >= 0x2B0 && code < 0x300) || (code >= 0x2000 && code < 0x2E80) || (code >= 0xE000 && code < 0xF900);
     if (!symbol || Body.has(code)) output += shown.substring(start, at);
   }
   output.trim();
@@ -108,8 +111,8 @@ void titleLines(const String& value, int baseline, int width) {
 
 String timeText(int seconds) {
   char buffer[20];
-  if (seconds >= 3600) snprintf(buffer, sizeof(buffer), "%d:%02d:%02d", seconds / 3600,
-                                seconds / 60 % 60, seconds % 60);
+  if (seconds >= 3600)
+    snprintf(buffer, sizeof(buffer), "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60);
   else snprintf(buffer, sizeof(buffer), "%d:%02d", seconds / 60, seconds % 60);
   return buffer;
 }
@@ -122,8 +125,8 @@ void localHit(int x, int y, int w, int h, Local local, int value, Look look) {
 
 void card(int x, int y, int width, int height, uint32_t color) { shape(x, y, width, height, 10, color); }
 
-void button(int x, int y, int width, int height, const char* label, uint32_t color, uint32_t ink,
-            Local action, int value, int reach) {
+void button(int x, int y, int width, int height, const char* label, uint32_t color, uint32_t ink, Local action,
+            int value, int reach) {
   const int radius = std::min(height / 2, 16);
   shape(x, y, width, height, radius, color);
   const Font& font = height >= 40 ? Body : Caption;

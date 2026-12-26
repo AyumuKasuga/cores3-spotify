@@ -9,9 +9,7 @@ class PlaybackStandby {
   // 0 turns idle standby off.
   void setIdleTimeout(uint32_t timeout) { idleTimeout = timeout; }
 
-  void reset() {
-    empty.waiting = idle.waiting = idleAsleep = false;
-  }
+  void reset() { empty.waiting = idle.waiting = idleAsleep = false; }
 
   bool shouldSleep(uint32_t now, bool confirmedEmpty, bool confirmedIdle) {
     if (idleAsleep) return true;

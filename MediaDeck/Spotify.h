@@ -4,11 +4,30 @@
 #include "Deck.h"
 
 enum class SpotifyPage { NowPlaying, Playlists, LikedSongs, Devices, Search };
-enum class SpotifyStatus { Unlinked, Loading, Ready, ChooseDevice, Forbidden, RateLimited, QuotaExceeded, Offline, SignIn };
+enum class SpotifyStatus {
+  Unlinked,
+  Loading,
+  Ready,
+  ChooseDevice,
+  Forbidden,
+  RateLimited,
+  QuotaExceeded,
+  Offline,
+  SignIn
+};
 enum class SpotifyOutputs { Unknown, Empty, Available };
 enum class SpotifyResult { None, Success, Failed, Saved, Removed };
 enum class SpotifyFailure {
-  None, Offline, RateLimited, Quota, SignIn, Forbidden, PremiumRequired, NoDevice, Restricted, Unknown
+  None,
+  Offline,
+  RateLimited,
+  Quota,
+  SignIn,
+  Forbidden,
+  PremiumRequired,
+  NoDevice,
+  Restricted,
+  Unknown
 };
 // Why the last failed command failed, and how long Spotify asked to wait, if it said.
 struct SpotifyProblem {

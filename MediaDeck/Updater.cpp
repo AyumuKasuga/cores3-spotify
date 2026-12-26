@@ -84,7 +84,8 @@ int get(std::unique_ptr<Request>& request, String url, const char* accept = null
     const int code = http.GET();
     if (code != 301 && code != 302 && code != 303 && code != 307 && code != 308) return code;
     url = http.header("Location");
-    if (!url.startsWith("https://") && !(localRelease && url.startsWith("http://"))) return HTTPC_ERROR_CONNECTION_REFUSED;
+    if (!url.startsWith("https://") && !(localRelease && url.startsWith("http://")))
+      return HTTPC_ERROR_CONNECTION_REFUSED;
   }
   return HTTPC_ERROR_CONNECTION_REFUSED;
 }
@@ -97,8 +98,9 @@ void check(bool quiet) {
     if (quiet) {
       update([](UpdateStatus& state) { state.phase = UpdatePhase::Idle; });
     } else {
-      fail(code == 404 ? "No release published yet" :
-           code == 403 || code == 429 ? "GitHub limit reached. Try later." : "Couldn't reach GitHub");
+      fail(code == 404                ? "No release published yet" :
+           code == 403 || code == 429 ? "GitHub limit reached. Try later." :
+                                        "Couldn't reach GitHub");
     }
     return;
   }
@@ -128,11 +130,10 @@ void check(bool quiet) {
 bool signatureValid(const uint8_t* hash, const std::vector<uint8_t>& signature) {
   mbedtls_pk_context key;
   mbedtls_pk_init(&key);
-  const bool valid =
-      mbedtls_pk_parse_public_key(&key, reinterpret_cast<const unsigned char*>(UpdatePublicKey),
-                                  strlen(UpdatePublicKey) + 1) == 0 &&
-      mbedtls_pk_can_do(&key, MBEDTLS_PK_ECKEY) &&
-      mbedtls_pk_verify(&key, MBEDTLS_MD_SHA256, hash, 32, signature.data(), signature.size()) == 0;
+  const bool valid = mbedtls_pk_parse_public_key(&key, reinterpret_cast<const unsigned char*>(UpdatePublicKey),
+                                                 strlen(UpdatePublicKey) + 1) == 0 &&
+                     mbedtls_pk_can_do(&key, MBEDTLS_PK_ECKEY) &&
+                     mbedtls_pk_verify(&key, MBEDTLS_MD_SHA256, hash, 32, signature.data(), signature.size()) == 0;
   mbedtls_pk_free(&key);
   return valid;
 }

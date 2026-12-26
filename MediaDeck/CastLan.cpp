@@ -41,7 +41,7 @@ int number(JsonVariantConst field) {
 }
 
 String castText(JsonVariantConst field) { return String(field | ""); }
-}
+}  // namespace
 
 void CastLan::discover(const Service& service) {
   address = service.address;
@@ -92,8 +92,7 @@ void CastLan::process(const char* body, size_t length, const String& channel, co
   // Only the reply to the command being awaited decides its result.
   if (requestId && requestId == awaiting) {
     completed = requestId;
-    accepted = type != "INVALID_REQUEST" && type != "INVALID_PLAYER_STATE" &&
-               type != "ERROR" && type != "LOAD_FAILED";
+    accepted = type != "INVALID_REQUEST" && type != "INVALID_PLAYER_STATE" && type != "ERROR" && type != "LOAD_FAILED";
   }
 
   if (channel == HeartbeatNs) {
@@ -203,7 +202,10 @@ void CastLan::receive() {
     incoming.insert(incoming.end(), bytes, bytes + size);
     while (incoming.size() >= 4) {
       const auto length = bigEndian(incoming.data());
-      if (!length || length > MaxPacket) { close(); return; }
+      if (!length || length > MaxPacket) {
+        close();
+        return;
+      }
       if (incoming.size() < length + 4) break;
       const uint8_t* read = incoming.data() + 4;
       const uint8_t* end = read + length;
@@ -241,15 +243,24 @@ bool CastLan::poll(bool allowConnection) {
     socket->setInsecure();  // Cast receivers use self-signed device certificates on the LAN.
     socket->setHandshakeTimeout(2);
     socket->setTimeout(300);
-    if (!socket->connect(address, port, 380)) { close(); return true; }
+    if (!socket->connect(address, port, 380)) {
+      close();
+      return true;
+    }
     media.player = Player{};
     now = millis();
     lastPing = lastHeartbeat = now;
     lastRefresh = 0;
-    if (!send(Platform, ConnectionNs, "{\"type\":\"CONNECT\",\"connType\":0}")) { close(); return true; }
+    if (!send(Platform, ConnectionNs, "{\"type\":\"CONNECT\",\"connType\":0}")) {
+      close();
+      return true;
+    }
   }
   if (now - lastPing > 4500) {
-    if (!send(Platform, HeartbeatNs, "{\"type\":\"PING\"}")) { close(); return connecting; }
+    if (!send(Platform, HeartbeatNs, "{\"type\":\"PING\"}")) {
+      close();
+      return connecting;
+    }
     lastPing = now;
   }
   if (!lastRefresh || now - lastRefresh > 2500) {

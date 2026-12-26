@@ -222,7 +222,8 @@ bool Spotify::token() {
       return false;
     }
     return failToken(status, (status == 400 || status == 401) ? SpotifyStatus::SignIn :
-                             status == 403 ? SpotifyStatus::Forbidden : SpotifyStatus::Offline);
+                             status == 403                    ? SpotifyStatus::Forbidden :
+                                                                SpotifyStatus::Offline);
   }
   if (!parsed) return failToken(status, SpotifyStatus::Offline);
   access = String(data["access_token"] | "");
@@ -277,8 +278,8 @@ int Spotify::request(const char* method, const String& path, const String& paylo
   if (!token()) return view.httpStatus == 429 ? 429 : 0;
   String body;
   int retry;
-  const int status = httpsText(String(Api) + path, method, payload,
-                              payload.isEmpty() ? "" : "application/json", access, body, retry);
+  const int status =
+      httpsText(String(Api) + path, method, payload, payload.isEmpty() ? "" : "application/json", access, body, retry);
   view.httpStatus = status;
   if (!successful(status)) lastFailure = spotifyFailure(status, body);
 #ifdef MEDIADECK_DIAGNOSTICS
@@ -330,11 +331,11 @@ bool Spotify::discoverDevices() {
 
 bool Spotify::selectDevice(const String& id) {
   if (!discoverDevices()) return false;
-  auto target = std::find_if(view.devices.begin(), view.devices.end(),
-                             [&](const auto& device) { return device.id == id; });
+  auto target =
+      std::find_if(view.devices.begin(), view.devices.end(), [&](const auto& device) { return device.id == id; });
   if (target == view.devices.end()) return false;
-  const bool otherActive = std::any_of(view.devices.begin(), view.devices.end(),
-                                      [](const auto& device) { return device.active; });
+  const bool otherActive =
+      std::any_of(view.devices.begin(), view.devices.end(), [](const auto& device) { return device.active; });
   if (!target->active && otherActive) {
     JsonDocument args, response;
     args["device_ids"].to<JsonArray>().add(id);
@@ -406,8 +407,8 @@ void Spotify::nowPlaying() {
 void Spotify::library() {
   JsonDocument data;
   const bool playlists = view.page == SpotifyPage::Playlists;
-  const String path = String(playlists ? "/me/playlists" : "/me/tracks") +
-                      "?limit=" + String(SpotifyPageSize) + "&offset=" + String(view.offset);
+  const String path = String(playlists ? "/me/playlists" : "/me/tracks") + "?limit=" + String(SpotifyPageSize) +
+                      "&offset=" + String(view.offset);
   if (api("GET", path, "", data) != 200) return;
   view.items.clear();
   view.more = parseLibrary(data.as<JsonVariantConst>(), playlists, view.items);
@@ -418,8 +419,8 @@ void Spotify::search(bool more) {
   if (view.page != SpotifyPage::Search || query.isEmpty() || (more && !view.more)) return;
   view.searching = true;
   publish(view);
-  const String parameters = "/search?q=" + spotifyEncode(query) + "&limit=" + String(SpotifyPageSize) +
-                            "&offset=" + String(view.offset);
+  const String parameters =
+      "/search?q=" + spotifyEncode(query) + "&limit=" + String(SpotifyPageSize) + "&offset=" + String(view.offset);
   // Search rejects market=from_token without the user-read-private scope, which linking doesn't request.
   JsonDocument data;
   const int status = api("GET", parameters + "&type=track%2Calbum%2Cartist%2Cplaylist", "", data);
@@ -465,7 +466,8 @@ bool Spotify::playItem(const String& uri) {
   }
   String payload;
   serializeJson(args, payload);
-  if (!successful(api("PUT", "/me/player/play?device_id=" + spotifyEncode(target->id), payload, response))) return false;
+  if (!successful(api("PUT", "/me/player/play?device_id=" + spotifyEncode(target->id), payload, response)))
+    return false;
   view.page = SpotifyPage::NowPlaying;
   view.player = {};
   view.status = SpotifyStatus::Ready;
@@ -509,8 +511,14 @@ bool Spotify::control(const String& playerId, Control action, int value) {
   switch (action) {
     case Play: path = "play"; break;
     case Pause: path = "pause"; break;
-    case Next: path = "next"; method = "POST"; break;
-    case Previous: path = "previous"; method = "POST"; break;
+    case Next:
+      path = "next";
+      method = "POST";
+      break;
+    case Previous:
+      path = "previous";
+      method = "POST";
+      break;
     case Seek: path = "seek"; break;
     case Volume: path = "volume"; break;
     default: return false;
@@ -545,16 +553,15 @@ void Spotify::handle(const Request& request) {
     active = true;
     view.page = request.page;
     view.offset = request.value;
-    view.status = account.id.isEmpty() ? SpotifyStatus::Unlinked :
-                  request.page == SpotifyPage::Search ? SpotifyStatus::Ready : SpotifyStatus::Loading;
+    view.status = account.id.isEmpty()                ? SpotifyStatus::Unlinked :
+                  request.page == SpotifyPage::Search ? SpotifyStatus::Ready :
+                                                        SpotifyStatus::Loading;
     view.items.clear();
     view.more = false;
     view.searching = false;
     view.retry.stop();
     view.httpStatus = 0;
-    if (request.page == SpotifyPage::Search) {
-      view.searchQuery = query = "";
-    }
+    if (request.page == SpotifyPage::Search) { view.searchQuery = query = ""; }
     publish(view);
     nextPoll.stop();
   } else if (request.kind == RequestKind::Search || request.kind == RequestKind::MoreSearch) {
@@ -585,8 +592,9 @@ void Spotify::handle(const Request& request) {
     if (result == SpotifyResult::Failed) {
       portENTER_CRITICAL(&problemLock);
       // A command refused before any request means no device was ready or the control isn't allowed.
-      problem.reason = lastFailure != SpotifyFailure::None ? lastFailure :
-                       view.status == SpotifyStatus::ChooseDevice ? SpotifyFailure::NoDevice : SpotifyFailure::Restricted;
+      problem.reason = lastFailure != SpotifyFailure::None        ? lastFailure :
+                       view.status == SpotifyStatus::ChooseDevice ? SpotifyFailure::NoDevice :
+                                                                    SpotifyFailure::Restricted;
       problem.retry = view.retry;
       portEXIT_CRITICAL(&problemLock);
       // A toast explains the failure, so the page keeps showing what it did before the command.
@@ -673,15 +681,19 @@ uint32_t Spotify::pollDelay() const {
   }
   return 6000;
 }
-}
+}  // namespace
 
 void startSpotify() {
   requests = xQueueCreate(5, sizeof(Request*));
   responses = xQueueCreate(1, sizeof(SpotifyFrame*));
-  if (requests && responses && xTaskCreate([](void*) {
-        Spotify spotify;
-        spotify.loop();
-      }, "spotify", 17800, nullptr, 1, nullptr) == pdPASS) return;
+  if (requests && responses &&
+      xTaskCreate(
+          [](void*) {
+            Spotify spotify;
+            spotify.loop();
+          },
+          "spotify", 17800, nullptr, 1, nullptr) == pdPASS)
+    return;
   if (requests) vQueueDelete(requests);
   if (responses) vQueueDelete(responses);
   requests = responses = nullptr;

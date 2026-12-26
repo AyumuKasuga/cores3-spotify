@@ -1,0 +1,6 @@
+# Generated files keep the layout their scripts write.
+Fonts.h
+Icons.h
+WideFonts.h
+UpdateKey.h
+BuildInfo.h

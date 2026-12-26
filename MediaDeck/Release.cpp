@@ -44,8 +44,8 @@ bool parseRelease(JsonVariantConst data, ReleaseInfo& out) {
       out.signatureUrl = url;
     }
   }
-  return !out.tag.isEmpty() && !out.binaryUrl.isEmpty() && !out.signatureUrl.isEmpty() &&
-         out.binarySize > 0 && out.binarySize <= MaxFirmwareSize;
+  return !out.tag.isEmpty() && !out.binaryUrl.isEmpty() && !out.signatureUrl.isEmpty() && out.binarySize > 0 &&
+         out.binarySize <= MaxFirmwareSize;
 }
 
 bool versionNewer(const String& candidate, const String& current) {

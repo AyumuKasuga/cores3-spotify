@@ -29,7 +29,10 @@ void spotifyDevices(const SpotifyFrame& view) {
     card(Margin, y, ContentWidth, ListHeight, marked ? Button : Panel);
     icon(deviceIcon(device.type), 31, y + 18, marked ? Green : Muted);
     text(friendlyName(device.name, device.id) ? device.name : "Spotify device", 52, y + 17, 220, Body, White);
-    text(device.active ? "Active" : selected ? "Default output" : device.type, 52, y + 32, 220, Caption, marked ? Green : Muted);
+    text(device.active ? "Active" :
+         selected      ? "Default output" :
+                         device.type,
+         52, y + 32, 220, Caption, marked ? Green : Muted);
     if (marked) icon(Icon::Check, 288, y + 18, Green);
     localHit(Margin, y, ContentWidth, ListPitch, Local::SpotifyDevice, index,
              {Margin, y, ContentWidth, ListHeight, 10});
@@ -100,8 +103,7 @@ void spotifyView(const Player* renderer) {
   const auto& view = *spotify;
   if (view.status != SpotifyStatus::Ready && view.status != SpotifyStatus::ChooseDevice) {
     const uint32_t wait = view.retry.left(millis());
-    notice(Icon::Spotify, spotifyNote(view.status),
-           wait ? "Trying again in " + waitText(wait) : nextStep(view.status));
+    notice(Icon::Spotify, spotifyNote(view.status), wait ? "Trying again in " + waitText(wait) : nextStep(view.status));
     return;
   }
   if (spotifyTab == SpotifyPage::Devices) {
@@ -135,7 +137,8 @@ void spotifyView(const Player* renderer) {
   if (!view.spotifyLink.isEmpty()) {
     circle(Margin + coverSize - 17, coverY + coverSize - 17, 13, Base, 208);
     icon(Icon::Code, Margin + coverSize - 17, coverY + coverSize - 17, White);
-    localHit(0, HeaderBottom, Margin + coverSize + 6, 108, Local::SpotifyLink, 0, {Margin, coverY, coverSize, coverSize, 8});
+    localHit(0, HeaderBottom, Margin + coverSize + 6, 108, Local::SpotifyLink, 0,
+             {Margin, coverY, coverSize, coverSize, 8});
   }
   text(player.title, textX, 64, textWidth, Body, White);
   text(player.detail, textX, 81, textWidth, Caption, Muted);

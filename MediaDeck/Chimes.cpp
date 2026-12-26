@@ -14,7 +14,8 @@ uint32_t quietSince = 0;
 
 void playChime(Chime chime) {
   if (chimeVolume <= 0 || chime == Chime::None || speaking || voiceStatus() == VoiceStatus::Recording ||
-      M5.Mic.isRunning()) return;
+      M5.Mic.isRunning())
+    return;
   if (!samples) samples = static_cast<int16_t*>(heap_caps_malloc(MaxChimeSamples * sizeof(int16_t), MALLOC_CAP_SPIRAM));
   const size_t count = samples ? renderChime(chime, samples) : 0;
   if (!count) return;

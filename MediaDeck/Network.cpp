@@ -22,7 +22,11 @@ constexpr size_t MaxDevices = 12;
 constexpr size_t MaxCastConnections = 2;
 constexpr char Renderer[] = "urn:schemas-upnp-org:device:MediaRenderer:";
 
-struct Command { char player[32]; Control control; int value; };
+struct Command {
+  char player[32];
+  Control control;
+  int value;
+};
 struct Target {
   uint32_t seen = 0, nextUpnp = 0;
   Upnp upnp;
@@ -130,15 +134,12 @@ WifiJoin joinFailure() {
     case WIFI_REASON_AUTH_EXPIRE:
     case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
     case WIFI_REASON_HANDSHAKE_TIMEOUT:
-    case WIFI_REASON_MIC_FAILURE:
-      return WifiJoin::WrongPassword;
+    case WIFI_REASON_MIC_FAILURE: return WifiJoin::WrongPassword;
     case WIFI_REASON_NO_AP_FOUND:
     case WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY:
     case WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD:
-    case WIFI_REASON_NO_AP_FOUND_IN_RSSI_THRESHOLD:
-      return WifiJoin::NotFound;
-    default:
-      return WifiJoin::Failed;
+    case WIFI_REASON_NO_AP_FOUND_IN_RSSI_THRESHOLD: return WifiJoin::NotFound;
+    default: return WifiJoin::Failed;
   }
 }
 
@@ -155,8 +156,9 @@ bool joinRequested(const WifiRequest& request) {
   const uint32_t started = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - started < 15000) {
     // A definite refusal ends the wait early.
-    if (WiFi.status() == WL_CONNECT_FAILED || (disconnectReason.load() && joinFailure() != WifiJoin::Failed &&
-                                                millis() - started > 4000)) break;
+    if (WiFi.status() == WL_CONNECT_FAILED ||
+        (disconnectReason.load() && joinFailure() != WifiJoin::Failed && millis() - started > 4000))
+      break;
     delay(100);
   }
   WifiJoin outcome = WifiJoin::Joined;
@@ -244,8 +246,8 @@ void castFound(const mdns_result_t& result) {
 // Looks for UPnP and Cast receivers at the same time. UPnP receivers count as soon as they answer; the
 // Cast answers arrive together when the query ends.
 void discover(bool cast, uint32_t duration) {
-  mdns_search_once_t* query = !cast ? nullptr :
-      mdns_query_async_new(nullptr, "_googlecast", "_tcp", MDNS_TYPE_PTR, duration, 20, nullptr);
+  mdns_search_once_t* query =
+      !cast ? nullptr : mdns_query_async_new(nullptr, "_googlecast", "_tcp", MDNS_TYPE_PTR, duration, 20, nullptr);
   WiFiUDP udp;
   const bool listening = udp.begin(0);
   if (listening) search(udp, Renderer);
@@ -335,8 +337,8 @@ void publish() {
       snapshot.name = target.cast.media.player.name;
     }
     if (snapshot.state == "playing" && snapshot.position >= 0) {
-      const uint32_t start = media == &target.cast.media && target.cast.positionAt ?
-                             target.cast.positionAt : media->updated;
+      const uint32_t start =
+          media == &target.cast.media && target.cast.positionAt ? target.cast.positionAt : media->updated;
       snapshot.position += (frame->sampled - start) / 1000;
       if (snapshot.duration > 0) snapshot.position = std::min(snapshot.position, snapshot.duration);
     }
@@ -436,7 +438,8 @@ void networkTask(void*) {
       // A network that isn't around needn't take the whole attempt.
       const bool missing = !candidates.empty() && joinFailure() == WifiJoin::NotFound;
       if (networks.empty() || (attempting && !missing && now - attemptAt < 15000) ||
-          (!attempting && nextScan && int32_t(now - nextScan) < 0)) continue;
+          (!attempting && nextScan && int32_t(now - nextScan) < 0))
+        continue;
       if (!attempting && resuming) {
         const auto known = std::find_if(networks.begin(), networks.end(),
                                         [&](const WifiNetwork& network) { return network.ssid == last; });
@@ -517,10 +520,13 @@ void networkTask(void*) {
     } else if (attemptedCast) {
       preferUpnp = true;
     }
-    if (millis() - lastFrame >= 580) { publish(); lastFrame = millis(); }
+    if (millis() - lastFrame >= 580) {
+      publish();
+      lastFrame = millis();
+    }
   }
 }
-}
+}  // namespace
 
 void startNetwork() {
   preferences.begin("mediadeck", false);
@@ -534,7 +540,8 @@ void startNetwork() {
   TaskHandle_t discovery = nullptr;
   if (frames && commands && sightings && wifiRequests && wifiLock &&
       xTaskCreate(discoveryTask, "media-discovery", 6144, nullptr, 1, &discovery) == pdPASS &&
-      xTaskCreate(networkTask, "media-net", 16500, nullptr, 1, nullptr) == pdPASS) return;
+      xTaskCreate(networkTask, "media-net", 16500, nullptr, 1, nullptr) == pdPASS)
+    return;
   if (discovery) vTaskDelete(discovery);
   if (sightings) vQueueDelete(sightings);
   if (commands) vQueueDelete(commands);
@@ -636,8 +643,8 @@ void pollSerial() {
         const bool ok = saveVoiceKey(serialLine.substring(6));
         Serial.println(ok ? "OK VOICE" : "ERR VOICE");
       } else if (serialLine.startsWith("SPOTIFY ")) {
-        const bool ok = serialLine == "SPOTIFY FORGET" ? forgetSpotifyLogin() :
-                        saveSpotifyLogin(serialLine.substring(8));
+        const bool ok =
+            serialLine == "SPOTIFY FORGET" ? forgetSpotifyLogin() : saveSpotifyLogin(serialLine.substring(8));
         serialLine = "";
         Serial.println(ok ? "OK SPOTIFY" : "ERR SPOTIFY");
         if (ok) {

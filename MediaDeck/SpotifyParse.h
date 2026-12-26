@@ -13,8 +13,8 @@ bool validClientId(const String& value);
 String searchWords(const String& value);
 int searchScore(const SpotifyItem& item, const String& words);
 
-// One /me/player response. `link` is empty unless it opens Spotify's site. `progressValid` is false when Spotify sent no usable position, and
-// `canSeek` says whether the device allows seeking once a duration and position are known.
+// One /me/player response. `link` is empty unless it opens Spotify's site. `progressValid` is false when Spotify sent
+// no usable position, and `canSeek` says whether the device allows seeking once a duration and position are known.
 struct SpotifyPlayback {
   Player player;
   String uri, link, artUrl;

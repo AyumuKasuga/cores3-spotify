@@ -8,12 +8,12 @@
 
 namespace {
 constexpr int MaxGlyph = 64;
-}
+}  // namespace
 
 const Glyph* Font::glyph(uint16_t code) const {
   const auto end = masks.glyphs + masks.count;
-  const auto found = std::lower_bound(masks.glyphs, end, code,
-                                      [](const Glyph& glyph, uint16_t value) { return glyph.code < value; });
+  const auto found =
+      std::lower_bound(masks.glyphs, end, code, [](const Glyph& glyph, uint16_t value) { return glyph.code < value; });
   return found != end && found->code == code ? found : nullptr;
 }
 
@@ -96,8 +96,8 @@ void Font::draw(const String& value, int x, int baseline, uint32_t color) const 
     const int steps = (pen * masks.phases + 8) >> 4;
     const int column = steps / masks.phases, phase = steps % masks.phases;
     const int bytes = (shape->width * shape->height + 1) / 2;
-    ui::mask(masks.bits + shape->offset + phase * bytes, x + column + shape->left, baseline - shape->top,
-             shape->width, shape->height, color);
+    ui::mask(masks.bits + shape->offset + phase * bytes, x + column + shape->left, baseline - shape->top, shape->width,
+             shape->height, color);
   });
 }
 
@@ -114,7 +114,8 @@ void Font::drawWide(uint16_t code, int x, int baseline, uint32_t color) const {
   }
   const int cell = table->cell, top = baseline - (capital + wideSize) / 2;
   const auto on = [&](int column, int row) {
-    return column >= 0 && row >= 0 && column < cell && row < cell && (bits[row * (cell / 8) + column / 8] >> (7 - column % 8) & 1);
+    return column >= 0 && row >= 0 && column < cell && row < cell &&
+           (bits[row * (cell / 8) + column / 8] >> (7 - column % 8) & 1);
   };
   // Fills the notch of a diagonal step in part, which smooths slanted strokes and leaves corners sharp.
   const auto notch = [&](int column, int row) {
@@ -135,7 +136,8 @@ void Font::drawWide(uint16_t code, int x, int baseline, uint32_t color) const {
       // Sample each pixel 4 x 4 times to shrink the bitmap smoothly.
       int covered = 0;
       for (int sample = 0; sample < 16; ++sample) {
-        covered += on((column * 4 + sample % 4) * cell / (wideSize * 4), (line * 4 + sample / 4) * cell / (wideSize * 4));
+        covered +=
+            on((column * 4 + sample % 4) * cell / (wideSize * 4), (line * 4 + sample / 4) * cell / (wideSize * 4));
       }
       levels[column] = covered;
     }

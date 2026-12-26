@@ -55,7 +55,8 @@ bool rememberWifi(std::vector<WifiNetwork>& networks, const String& ssid, const 
 }
 
 bool forgetWifi(std::vector<WifiNetwork>& networks, const String& ssid) {
-  const auto end = std::remove_if(networks.begin(), networks.end(), [&](const auto& known) { return known.ssid == ssid; });
+  const auto end =
+      std::remove_if(networks.begin(), networks.end(), [&](const auto& known) { return known.ssid == ssid; });
   const bool removed = end != networks.end();
   networks.erase(end, networks.end());
   return removed;
