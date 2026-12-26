@@ -153,13 +153,13 @@ scripts/firmware build media-diagnostics
 scripts/firmware flash /dev/cu.usbmodem101 media-diagnostics
 ```
 
-Run the host-side tests after changing parsing code. They compile the XML, URL, and Spotify response parsers with your computer's C++ compiler, so no CoreS3 is needed.
+Run the host-side tests after changing code that they cover: parsing, timers, chimes, and text fitting. They use your computer's C++ compiler, so no CoreS3 is needed.
 
 ```sh
 scripts/test
 ```
 
-GitHub Actions runs the host tests and builds both firmware targets for every push to `main` and every pull request (`.github/workflows/ci.yml`).
+GitHub Actions runs the host tests and builds both firmware targets for every push to `main` and every pull request (`.github/workflows/ci.yml`). It fails on compiler warnings in `MediaDeck/`. To check them yourself, run `MEDIADECK_WARNINGS=error scripts/firmware build`.
 
 Both builds answer `HELLO`, `STATUS`, and `STATE` over USB at 115200 baud. `STATE` includes free internal RAM, which TLS connections use heavily, and the running firmware slot.
 

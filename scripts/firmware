@@ -73,10 +73,21 @@ case "${1:-}" in
     mkdir -p "$build/explicit-prototypes"
     printf '#!/bin/sh\nexit 0\n' > "$build/explicit-prototypes/ctags"
     chmod +x "$build/explicit-prototypes/ctags"
-    "$cli" compile --fqbn "$board" --libraries "$build/libraries" \
-      --build-path "$output" \
-      --build-property "compiler.cpp.extra_flags=$extra_flags" \
-      --build-property "runtime.tools.ctags.path=$build/explicit-prototypes" "$root/MediaDeck"
+    compile=("$cli" compile --fqbn "$board" --libraries "$build/libraries"
+      --build-path "$output"
+      --build-property "compiler.cpp.extra_flags=$extra_flags"
+      --build-property "runtime.tools.ctags.path=$build/explicit-prototypes")
+    if [[ "${MEDIADECK_WARNINGS:-}" == error ]]; then
+      # The core and the libraries have warnings of their own, so only those in this sketch count.
+      # A clean build is needed because unchanged files don't report theirs again.
+      log="$output-warnings.log"
+      "${compile[@]}" --clean --warnings all "$root/MediaDeck" >"$log" 2>&1 || { cat "$log" >&2; exit 1; }
+      tail -n 2 "$log"
+      if grep -E '/(MediaDeck|sketch)/[^/]+:[0-9]+:[0-9]+: warning:' "$log" >&2; then exit 1; fi
+      echo 'No warnings in MediaDeck'
+    else
+      "${compile[@]}" "$root/MediaDeck"
+    fi
     ;;
   flash)
     "$cli" upload --fqbn "$board" --input-dir "$output" \
