@@ -78,17 +78,18 @@ void Upnp::clock(Player& player, int raw, uint32_t now) {
                     now - observed < 7500;
   if (!same) {
     observedStart = !prior.title.isEmpty() && !player.title.isEmpty() && prior.source == player.source &&
-                    prior.state == "playing" && player.state == "playing" && now - observed < 4500;
+                    prior.state == PlayerState::Playing && player.state == PlayerState::Playing &&
+                    now - observed < 4500;
     origin = now;
     candidate = confirmed = -1;
   } else if (prior.state != player.state) {
     candidate = -1;
-    if (prior.state != "playing") origin += now - observed;
-    if (prior.state == "playing" && player.state == "paused" && confirmed >= 0) {
+    if (prior.state != PlayerState::Playing) origin += now - observed;
+    if (prior.state == PlayerState::Playing && player.state == PlayerState::Paused && confirmed >= 0) {
       confirmed += (now - confirmedAt) / 1000;
       confirmedAt = now;
     }
-  } else if (player.state == "paused") {
+  } else if (player.state == PlayerState::Paused) {
     origin += now - observed;
   }
   observed = now;
@@ -100,16 +101,16 @@ void Upnp::clock(Player& player, int raw, uint32_t now) {
     const float gap = (now - candidateAt) / 1000.0f;
     const int difference = raw - candidate;
     if (candidate >= 0 && gap >= .3f && gap < 6 &&
-        ((player.state == "playing" && difference > 0 && fabsf(difference - gap) <= 2.2f) ||
-         (player.state == "paused" && difference == 0))) {
+        ((player.state == PlayerState::Playing && difference > 0 && fabsf(difference - gap) <= 2.2f) ||
+         (player.state == PlayerState::Paused && difference == 0))) {
       confirmed = raw;
       confirmedAt = now;
     }
     candidate = raw;
     candidateAt = now;
   }
-  if (confirmed >= 0 && (player.state == "paused" || now - confirmedAt < 7000)) {
-    const int elapsed = confirmed + (player.state == "playing" ? (now - confirmedAt) / 1000 : 0);
+  if (confirmed >= 0 && (player.state == PlayerState::Paused || now - confirmedAt < 7000)) {
+    const int elapsed = confirmed + (player.state == PlayerState::Playing ? (now - confirmedAt) / 1000 : 0);
     if (player.duration <= 0 || elapsed < player.duration) player.position = elapsed;
   } else if (observedStart && (player.duration <= 0 || estimated < player.duration)) {
     player.position = estimated;
@@ -137,12 +138,12 @@ void Upnp::poll() {
 
   Player next;
   next.name = media.player.name;
-  next.kind = "upnp";
+  next.kind = PlayerKind::Upnp;
   const String state = xmlValue(transport, "CurrentTransportState");
   if (state.isEmpty()) return;
   next.state = upnpState(state);
-  if (next.state == "idle" && media.player.active() && !idleSamples++) return;
-  if (next.state != "idle") idleSamples = 0;
+  if (next.state == PlayerState::Idle && media.player.active() && !idleSamples++) return;
+  if (next.state != PlayerState::Idle) idleSamples = 0;
   const uint32_t now = millis();
   const bool refresh = !extrasAt || now - extrasAt >= 5000 || next.state != media.player.state;
   if (refresh) extrasAt = now;
@@ -175,8 +176,8 @@ void Upnp::poll() {
     }
     if (actionsKnown) {
       const String& list = actionList;
-      if (hasAction(list, "Pause") && next.state != "paused") next.controls |= Pause;
-      if (hasAction(list, "Play") && next.state != "playing") next.controls |= Play;
+      if (hasAction(list, "Pause") && next.state != PlayerState::Paused) next.controls |= Pause;
+      if (hasAction(list, "Play") && next.state != PlayerState::Playing) next.controls |= Play;
       if (hasAction(list, "Previous")) next.controls |= Previous;
       if (hasAction(list, "Next")) next.controls |= Next;
       if (hasAction(list, "Seek") && next.position >= 0 && next.duration > 0 && !next.positionEstimated)

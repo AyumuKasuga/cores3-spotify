@@ -21,7 +21,7 @@ struct Expectation {
   uint32_t at = 0;
   Countdown holding;
   // What the player showed before the tap, to undo a failed command.
-  String state;
+  PlayerState state = PlayerState::Idle;
   unsigned controls = 0;
   int volume = -1, position = -1;
   bool muted = false, saved = false, savedKnown = false;
@@ -52,18 +52,18 @@ Player* findPlayer(bool fromSpotify, const String& id) {
 void apply(Player& player, uint32_t sampled) {
   switch (expected.control) {
     case Play:
-      player.state = "playing";
+      player.state = PlayerState::Playing;
       if (player.controls & Play) player.controls = (player.controls & ~Play) | Pause;
       break;
     case Pause:
-      player.state = "paused";
+      player.state = PlayerState::Paused;
       if (player.controls & Pause) player.controls = (player.controls & ~Pause) | Play;
       break;
     case Volume: player.volume = expected.value; break;
     case Mute: player.muted = expected.value != 0; break;
     case Seek: {
       // Positions are sampled snapshots, so offset the target by the time since the tap.
-      const int drift = player.state == "playing" ? int32_t(sampled - expected.at) / 1000 : 0;
+      const int drift = player.state == PlayerState::Playing ? int32_t(sampled - expected.at) / 1000 : 0;
       player.position = std::max(0, expected.value + drift);
       player.positionEstimated = false;
       break;
@@ -105,7 +105,7 @@ bool send(bool fromSpotify, const String& id, Control control, int value) {
 }
 
 void expect(const Player& player, Control control, int value) {
-  const bool fromSpotify = player.kind == "spotify";
+  const bool fromSpotify = player.kind == PlayerKind::Spotify;
   expected = {};
   expected.spotify = fromSpotify;
   expected.id = player.id;
@@ -177,7 +177,7 @@ const char* commandProblemText(CommandResult result) {
 }
 
 bool sendControl(const Player& player, Control control, int value) {
-  const bool fromSpotify = player.kind == "spotify";
+  const bool fromSpotify = player.kind == PlayerKind::Spotify;
   const bool busy = fromSpotify ? spotifyPending : pending;
   auto& trackChange = trackChanges[fromSpotify];
   if (control == Next || control == Previous) {
@@ -255,7 +255,7 @@ void applyExpected() {
 bool expecting(const Player& player) { return expected.active && expected.id == player.id; }
 
 bool trackChangePending(const Player& player, Control control) {
-  const auto& change = trackChanges[player.kind == "spotify"];
+  const auto& change = trackChanges[player.kind == PlayerKind::Spotify];
   return change.control == control && change.id == player.id;
 }
 }  // namespace ui

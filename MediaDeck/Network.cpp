@@ -90,7 +90,7 @@ void publish() {
     if (target.cast.media.available() && !target.cast.media.player.name.isEmpty()) {
       snapshot.name = target.cast.media.player.name;
     }
-    if (snapshot.state == "playing" && snapshot.position >= 0) {
+    if (snapshot.state == PlayerState::Playing && snapshot.position >= 0) {
       const uint32_t start =
           media == &target.cast.media && target.cast.positionAt ? target.cast.positionAt : media->updated;
       snapshot.position += (frame.sampled - start) / 1000;
@@ -118,11 +118,11 @@ CommandResult run(const Command& command) {
     if (command.control == Volume) player.volume = command.value;
     if (command.control == Mute) player.muted = command.value != 0;
     if (command.control == Play || command.control == Pause) {
-      if (player.state == "playing" && player.position >= 0) {
+      if (player.state == PlayerState::Playing && player.position >= 0) {
         player.position += (millis() - target.upnp.media.updated) / 1000;
       }
       target.upnp.media.updated = millis();
-      player.state = command.control == Play ? "playing" : "paused";
+      player.state = command.control == Play ? PlayerState::Playing : PlayerState::Paused;
       player.controls &= ~(Play | Pause);
       player.controls |= command.control == Play ? Pause : Play;
     }

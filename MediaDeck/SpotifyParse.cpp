@@ -73,12 +73,12 @@ bool parsePlayback(JsonVariantConst data, SpotifyPlayback& out) {
   out.link = item["external_urls"]["spotify"] | "";
   if (!out.link.startsWith("https://open.spotify.com/")) out.link = "";
   player.name = device["name"] | "";
-  player.kind = "spotify";
+  player.kind = PlayerKind::Spotify;
   player.source = "Spotify";
   player.title = item["name"] | "";
   // Episodes name their show instead of an artist.
   player.detail = item["artists"][0]["name"] | (item["show"]["name"] | "");
-  player.state = (data["is_playing"] | false) ? "playing" : "paused";
+  player.state = (data["is_playing"] | false) ? PlayerState::Playing : PlayerState::Paused;
   const long duration = item["duration_ms"] | -1L;
   const long progress = data["progress_ms"] | -1L;
   if (duration > 0) player.duration = duration / 1000;
@@ -90,8 +90,8 @@ bool parsePlayback(JsonVariantConst data, SpotifyPlayback& out) {
   const JsonVariantConst rawActions = data["actions"];
   const JsonVariantConst actions = rawActions["disallows"].is<JsonObjectConst>() ? rawActions["disallows"] : rawActions;
   if (!(device["is_restricted"] | true)) {
-    if (player.state == "playing" && !(actions["pausing"] | false)) player.controls |= Pause;
-    if (player.state == "paused" && !(actions["resuming"] | false)) player.controls |= Play;
+    if (player.state == PlayerState::Playing && !(actions["pausing"] | false)) player.controls |= Pause;
+    if (player.state == PlayerState::Paused && !(actions["resuming"] | false)) player.controls |= Play;
     if (!(actions["skipping_prev"] | false)) player.controls |= Previous;
     if (!(actions["skipping_next"] | false)) player.controls |= Next;
     out.canSeek = !(actions["seeking"] | false);

@@ -1,8 +1,8 @@
 #pragma once
 
-// Text helpers for UPnP XML and URLs. They depend only on Arduino's String, so the host tests
-// in tests/ compile them on a computer.
-#include <Arduino.h>
+// Text helpers for UPnP XML and URLs, and for what receivers report. Nothing here touches the network or the clock, so
+// the host tests in tests/ compile it on a computer.
+#include "Deck.h"
 
 String xmlValue(const String& xml, const char* field, int from = 0, int* end = nullptr);
 String xmlDecode(String text);
@@ -20,8 +20,9 @@ String displayText(const String& text);
 unsigned lineBreak(const String& text, unsigned fit);
 int timeSeconds(const String& value);
 
-// UPnP transport state ("PLAYING", ...) as a player state ("playing", ...).
-const char* upnpState(const String& state);
+// Player states from a UPnP CurrentTransportState and a Cast playerState. Unknown ones count as idle.
+PlayerState upnpState(const String& state);
+PlayerState castState(const String& state);
 // A display name for the source behind a UPnP track URI.
 String upnpSource(String uri);
 // Whether a comma-separated UPnP action list contains an action, ignoring case.

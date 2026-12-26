@@ -201,11 +201,18 @@ int timeSeconds(const String& value) {
   return hours * 3600 + minutes * 60 + seconds;
 }
 
-const char* upnpState(const String& state) {
-  if (state == "PLAYING") return "playing";
-  if (state == "PAUSED_PLAYBACK") return "paused";
-  if (state == "TRANSITIONING") return "buffering";
-  return "idle";
+PlayerState upnpState(const String& state) {
+  if (state == "PLAYING") return PlayerState::Playing;
+  if (state == "PAUSED_PLAYBACK") return PlayerState::Paused;
+  if (state == "TRANSITIONING") return PlayerState::Buffering;
+  return PlayerState::Idle;
+}
+
+PlayerState castState(const String& state) {
+  if (state == "PLAYING") return PlayerState::Playing;
+  if (state == "PAUSED") return PlayerState::Paused;
+  if (state == "BUFFERING") return PlayerState::Buffering;
+  return PlayerState::Idle;
 }
 
 String upnpSource(String uri) {

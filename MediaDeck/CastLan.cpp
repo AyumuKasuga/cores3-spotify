@@ -104,7 +104,7 @@ void CastLan::process(const char* body, size_t length, const String& channel, co
     else if (from == transport) {
       transport = "";
       mediaSession = -1;
-      media.player.state = "idle";
+      media.player.state = PlayerState::Idle;
     }
     return;
   }
@@ -113,7 +113,7 @@ void CastLan::process(const char* body, size_t length, const String& channel, co
     const auto volume = status["volume"];
     Player& player = media.player;
     player.name = name;
-    player.kind = "cast";
+    player.kind = PlayerKind::Cast;
     if (volume["level"].is<float>()) {
       player.volume = std::clamp(int(roundf(float(volume["level"]) * 100)), 0, 100);
       player.controls |= Volume | Mute;
@@ -130,7 +130,7 @@ void CastLan::process(const char* body, size_t length, const String& channel, co
       transport = next;
       mediaSession = -1;
       player.controls &= Volume | Mute;
-      player.state = "idle";
+      player.state = PlayerState::Idle;
       player.title = player.detail = player.artKey = player.source = "";
       player.duration = player.position = -1;
       if (!transport.isEmpty()) {
@@ -150,10 +150,8 @@ void CastLan::process(const char* body, size_t length, const String& channel, co
   const int session = status["mediaSessionId"] | -1;
   const bool changed = session != mediaSession;
   mediaSession = session;
-  player.state = castText(status["playerState"]);
-  player.state.toLowerCase();
-  if (player.state.isEmpty() || player.state == "idle") {
-    player.state = "idle";
+  player.state = castState(castText(status["playerState"]));
+  if (player.state == PlayerState::Idle) {
     player.title = player.detail = player.artKey = player.source = "";
     player.duration = player.position = -1;
   } else {
@@ -170,7 +168,8 @@ void CastLan::process(const char* body, size_t length, const String& channel, co
       player.position = number(status["currentTime"]);
       positionAt = millis();
     }
-    if (castText(item["streamType"]) == "LIVE" && player.state == "playing") player.state = "live";
+    if (castText(item["streamType"]) == "LIVE" && player.state == PlayerState::Playing)
+      player.state = PlayerState::Live;
   }
   const unsigned audio = player.controls & (Volume | Mute);
   if (!player.active() || mediaSession < 0) player.controls = audio;
@@ -181,9 +180,9 @@ void CastLan::process(const char* body, size_t length, const String& channel, co
     if (supported & 64) player.controls |= Next;
     if (supported & 128) player.controls |= Previous;
     if (supported & 16384) player.controls |= Like;
-    if ((supported & 1) && player.state != "paused") player.controls |= Pause;
+    if ((supported & 1) && player.state != PlayerState::Paused) player.controls |= Pause;
   }
-  if (player.state == "paused") {
+  if (player.state == PlayerState::Paused) {
     player.controls &= ~Pause;
     player.controls |= Play;
   } else if ((player.controls & Play) && player.active()) {
@@ -323,8 +322,8 @@ bool CastLan::command(Control action, int value) {
       ok = accepted;
       break;
     }
-    if ((action == Play && (media.player.state == "playing" || media.player.state == "live")) ||
-        (action == Pause && media.player.state == "paused")) {
+    if ((action == Play && (media.player.state == PlayerState::Playing || media.player.state == PlayerState::Live)) ||
+        (action == Pause && media.player.state == PlayerState::Paused)) {
       ok = true;
       break;
     }

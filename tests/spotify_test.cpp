@@ -60,7 +60,7 @@ TEST(playback_parses_a_playing_track) {
   CHECK_TEXT(player.name, "Kitchen");
   CHECK_TEXT(player.title, "So What");
   CHECK_TEXT(player.detail, "Miles Davis");
-  CHECK_TEXT(player.state, "playing");
+  CHECK(player.state == PlayerState::Playing);
   CHECK(player.duration == 562 && player.position == 61 && playback.progressValid);
   CHECK(player.volume == 40);
   CHECK(player.controls == (Pause | Next | Volume | Like));
@@ -79,7 +79,7 @@ TEST(playback_parses_a_paused_episode_on_a_restricted_device) {
   SpotifyPlayback playback;
   CHECK(parsePlayback(data.as<JsonVariantConst>(), playback));
   CHECK_TEXT(playback.player.detail, "The Show");
-  CHECK_TEXT(playback.player.state, "paused");
+  CHECK(playback.player.state == PlayerState::Paused);
   CHECK(!playback.progressValid && playback.player.position == -1);
   CHECK(playback.player.controls == 0);
   CHECK(!playback.canSeek);

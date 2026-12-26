@@ -51,11 +51,17 @@ TEST(time_seconds_parses_upnp_durations) {
   CHECK(timeSeconds("0:01:00x") == -1);
 }
 
-TEST(upnp_state_source_and_actions) {
-  CHECK_TEXT(String(upnpState("PLAYING")), "playing");
-  CHECK_TEXT(String(upnpState("PAUSED_PLAYBACK")), "paused");
-  CHECK_TEXT(String(upnpState("TRANSITIONING")), "buffering");
-  CHECK_TEXT(String(upnpState("STOPPED")), "idle");
+TEST(receiver_states_source_and_actions) {
+  CHECK(upnpState("PLAYING") == PlayerState::Playing);
+  CHECK(upnpState("PAUSED_PLAYBACK") == PlayerState::Paused);
+  CHECK(upnpState("TRANSITIONING") == PlayerState::Buffering);
+  CHECK(upnpState("STOPPED") == PlayerState::Idle);
+  CHECK(upnpState("NO_MEDIA_PRESENT") == PlayerState::Idle);
+  CHECK(castState("PLAYING") == PlayerState::Playing);
+  CHECK(castState("PAUSED") == PlayerState::Paused);
+  CHECK(castState("BUFFERING") == PlayerState::Buffering);
+  CHECK(castState("IDLE") == PlayerState::Idle);
+  CHECK(castState("") == PlayerState::Idle);
   CHECK_TEXT(upnpSource("Spotify:track:abc"), "Spotify Connect");
   CHECK_TEXT(upnpSource("http://10.0.0.2/stream.mp3"), "UPnP / DLNA");
   CHECK(hasAction("Play, Pause,Seek", "pause"));

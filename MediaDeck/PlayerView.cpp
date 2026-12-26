@@ -76,7 +76,7 @@ bool spotifyFresh() {
 }
 
 bool controlOnline(const Player& p) {
-  return p.kind == "spotify" ? connectionStatus() == Connection::Synced && spotifyFresh() : connected();
+  return p.kind == PlayerKind::Spotify ? connectionStatus() == Connection::Synced && spotifyFresh() : connected();
 }
 
 void transport(const Player& p, bool showDisabled) {
@@ -86,7 +86,7 @@ void transport(const Player& p, bool showDisabled) {
   else bareButton(p, 98, y, Icon::Previous, Previous, showDisabled);
   bareButton(p, 222, y, Icon::Next, Next, showDisabled);
 
-  const bool fromSpotify = p.kind == "spotify";
+  const bool fromSpotify = p.kind == PlayerKind::Spotify;
   if (p.controls & Like) {
     const bool liked = fromSpotify && spotify->savedKnown && spotify->saved;
     icon(liked ? Icon::HeartFilled : Icon::Heart, 284, y, liked ? Green : White, controlOnline(p) ? 255 : 88);
@@ -130,8 +130,8 @@ void volumeButtons(const Player& p, int x, int y, int width, int height, uint32_
 void timeline(const Player& p) {
   constexpr int y = ProgressMiddle;
   const int baseline = middle(Caption, y);
-  const uint32_t sampled = p.kind == "spotify" ? spotify->sampled : model->sampled;
-  const float added = p.state == "playing" && controlOnline(p) ? (millis() - sampled) / 1000.0f : 0;
+  const uint32_t sampled = p.kind == PlayerKind::Spotify ? spotify->sampled : model->sampled;
+  const float added = p.state == PlayerState::Playing && controlOnline(p) ? (millis() - sampled) / 1000.0f : 0;
   const String about = p.positionEstimated ? "~" : "";
   if (p.duration <= 0) {
     if (p.position >= 0) text(about + timeText(p.position + int(added)), 14, baseline, 90, Caption, Muted);
@@ -202,14 +202,14 @@ const Player* spotifyRenderer() {
 void full(const Player& p, const Player& playback, bool preview) {
   drawBackdrop(p, preview);
 
-  const bool idle = p.state == "idle" && playback.title.isEmpty();
+  const bool idle = p.state == PlayerState::Idle && playback.title.isEmpty();
   const String title = idle                                         ? "Nothing playing" :
                        playback.title.isEmpty() && spotifySource(p) ? "Now playing" :
                                                                       track(playback);
   String source = p.source == title || spotifySource(p) ? "" : p.source;
-  if (p.state == "buffering" || p.state == "live") {
+  if (p.state == PlayerState::Buffering || p.state == PlayerState::Live) {
     if (!source.isEmpty()) source += " · ";
-    source += p.state == "live" ? "Live" : "Buffering";
+    source += p.state == PlayerState::Live ? "Live" : "Buffering";
   }
   if (!source.isEmpty()) statusPill(source, White);
   const String detail = idle ? "Play something on this speaker" : playback.detail;

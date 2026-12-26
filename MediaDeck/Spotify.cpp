@@ -300,7 +300,7 @@ void Spotify::nowPlaying() {
   if (now.progressValid) {
     positionAt = sampled;
   } else if (!uri.isEmpty() && positionAt && sampled - positionAt < 12000 && view.player.position >= 0) {
-    const bool continuous = player.state == "playing" && view.player.state == "playing";
+    const bool continuous = player.state == PlayerState::Playing && view.player.state == PlayerState::Playing;
     player.position = view.player.position + (continuous ? (sampled - view.sampled) / 1000 : 0);
     player.positionEstimated = true;
   }
@@ -571,7 +571,7 @@ uint32_t Spotify::pollDelay() const {
   if (view.page == SpotifyPage::Devices) return 8000;
   if (view.page != SpotifyPage::NowPlaying) return 30000;
   const Player& player = view.player;
-  if (view.status != SpotifyStatus::Ready || player.state == "playing") {
+  if (view.status != SpotifyStatus::Ready || player.state == PlayerState::Playing) {
     // Check again shortly after the current track should end.
     if (player.duration > 0 && player.position >= 0) {
       const int remaining = (player.duration - player.position) * 1000 + 800;

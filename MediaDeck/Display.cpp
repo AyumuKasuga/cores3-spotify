@@ -86,16 +86,39 @@ void spotifyNotice(const SpotifyFrame& view) {
 }
 Connection lastConnection = Connection::Setup;
 
+// Names for the USB state report.
+const char* nameOf(PlayerKind kind) {
+  switch (kind) {
+    case PlayerKind::Upnp: return "upnp";
+    case PlayerKind::Cast: return "cast";
+    case PlayerKind::Spotify: return "spotify";
+    case PlayerKind::None: break;
+  }
+  return "";
+}
+
+const char* nameOf(PlayerState state) {
+  switch (state) {
+    case PlayerState::Playing: return "playing";
+    case PlayerState::Paused: return "paused";
+    case PlayerState::Buffering: return "buffering";
+    case PlayerState::Live: return "live";
+    case PlayerState::Idle: break;
+  }
+  return "idle";
+}
+
 int priority(const Player& p) {
-  if (p.state == "playing" || p.state == "live") return 0;
-  if (p.state == "buffering") return 1;
+  if (p.state == PlayerState::Playing || p.state == PlayerState::Live) return 0;
+  if (p.state == PlayerState::Buffering) return 1;
   if (p.active()) return 2;
   if (p.controls & (Volume | Mute)) return 3;
   return 4;
 }
 
 bool playing(const Player& player) {
-  return player.state == "playing" || player.state == "live" || player.state == "buffering";
+  return player.state == PlayerState::Playing || player.state == PlayerState::Live ||
+         player.state == PlayerState::Buffering;
 }
 
 uint16_t* pixelsOf(M5Canvas& page) { return static_cast<uint16_t*>(page.getBuffer()); }
@@ -365,7 +388,7 @@ void tap(int x, int y) {
         spotifyOpen(spotifyTab, offset);
       }
       render();
-    } else if (hit.player->kind == "spotify" ? controlOnline(*hit.player) : connected()) {
+    } else if (hit.player->kind == PlayerKind::Spotify ? controlOnline(*hit.player) : connected()) {
       // Each volume or mute tap keeps the controls open a little longer.
       if (hit.control == Volume || hit.control == Mute) volumeOpenFor.start(millis(), VolumeOpenMs);
       if (sendControl(*hit.player, hit.control, hit.value)) render();
@@ -759,7 +782,7 @@ void sendDisplayState() {
     auto playback = data["spotify"].to<JsonObject>();
     playback["track"] = spotify->trackUri;
     playback["device"] = spotify->player.name;
-    playback["state"] = spotify->player.state;
+    playback["state"] = nameOf(spotify->player.state);
     playback["position"] = spotify->player.position;
     playback["duration"] = spotify->player.duration;
     playback["controls"] = spotify->player.controls;
@@ -772,8 +795,8 @@ void sendDisplayState() {
   for (const Player* player : devices) {
     auto entry = players.add<JsonObject>();
     entry["name"] = player->name;
-    entry["kind"] = player->kind;
-    entry["state"] = player->state;
+    entry["kind"] = nameOf(player->kind);
+    entry["state"] = nameOf(player->state);
     entry["source"] = player->source;
     entry["title"] = player->title;
     entry["volume"] = player->volume;
@@ -818,8 +841,8 @@ void simulateDisplayDemo(int count) {
     Player p;
     p.id = String("demo-") + i;
     p.name = samples[i][0];
-    p.kind = "upnp";
-    p.state = i == 2 ? "live" : "paused";
+    p.kind = PlayerKind::Upnp;
+    p.state = i == 2 ? PlayerState::Live : PlayerState::Paused;
     p.title = samples[i][1];
     p.detail = samples[i][2];
     p.source = samples[i][3];

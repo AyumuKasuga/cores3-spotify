@@ -17,14 +17,19 @@ struct Artwork {
   ~Artwork() { free(bytes); }
 };
 
+enum class PlayerKind { None, Upnp, Cast, Spotify };
+enum class PlayerState { Idle, Playing, Paused, Buffering, Live };
+
 struct Player {
-  String id, name, kind, state, title, source, detail, artKey;
+  String id, name, title, source, detail, artKey;
+  PlayerKind kind = PlayerKind::None;
+  PlayerState state = PlayerState::Idle;
   int duration = -1, position = -1, volume = -1;
   bool muted = false, positionEstimated = false;
   unsigned controls = 0, protocols = 0;
   std::shared_ptr<const Artwork> art;
 
-  bool active() const { return state == "playing" || state == "paused" || state == "buffering" || state == "live"; }
+  bool active() const { return state != PlayerState::Idle; }
 };
 
 enum Control : unsigned { Play = 1, Pause = 2, Previous = 4, Next = 8, Seek = 16, Volume = 32, Mute = 64, Like = 256 };
