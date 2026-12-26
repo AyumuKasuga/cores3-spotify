@@ -27,6 +27,9 @@ struct Media {
 // Moves large TLS buffers to PSRAM, because the bundled library only uses internal RAM. Call it
 // before Wi-Fi or any TLS connection starts.
 void startTlsMemory();
+// False while certificates can't be checked because the clock isn't set. The bundled library doesn't
+// check their dates, so HTTPS works before network time arrives, or without it.
+bool tlsReady();
 bool localUrl(const String& url, const IPAddress& address);
 bool httpRead(const String& url, const String& body, const String& action, Stream& sink,
               size_t maximum, int timeout, int* status = nullptr);
@@ -36,5 +39,9 @@ bool httpText(const String& url, const String& body, const String& action, Strin
 int httpsText(const String& url, const char* method, const String& body, const String& contentType,
               const String& bearer, String& text, int& retryAfter);
 void httpsRelease(uint32_t idle);
+// Downloads an image over HTTP or HTTPS. Only the artwork task may call these two.
+bool artRead(const String& url, Stream& sink, size_t maximum);
+// Closes the artwork connection, which stays open after a download for the next image.
+void artRelease();
 int httpsTranscribe(uint8_t* body, size_t size, const String& contentType, const String& key, String& response,
                     int& retryAfter);

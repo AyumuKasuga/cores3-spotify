@@ -1,4 +1,5 @@
 #include "Pictures.h"
+#include "LocalArt.h"
 #include "Ui.h"
 
 #include <algorithm>
@@ -353,6 +354,10 @@ std::shared_ptr<const Picture> pictureFor(const std::shared_ptr<const Artwork>& 
   xSemaphoreGive(lock);
   if (wake) xTaskNotifyGive(painter);
   return picture;
+}
+
+std::shared_ptr<const Picture> pictureFor(const Player& player, PictureKind kind) {
+  return pictureFor(player.art ? player.art : artworkFor(player.artKey), kind);
 }
 
 const Picture* plainBackdrop() { return plain.get(); }

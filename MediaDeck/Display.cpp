@@ -3,6 +3,7 @@
 #include "Lan.h"
 #include "LocalArt.h"
 #include "Pictures.h"
+#include "Pulse.h"
 #include "Updater.h"
 #include "Version.h"
 
@@ -11,6 +12,8 @@
 #include <cmath>
 #include <esp_heap_caps.h>
 #include <esp_ota_ops.h>
+#include <esp_system.h>
+#include <esp_timer.h>
 
 namespace ui {
 std::unique_ptr<Frame> model;
@@ -21,7 +24,7 @@ bool pending = false, spotifyPending = false, spotifyStarting = false;
 bool showingSpotify = false, showingSettings = false;
 SpotifyPage spotifyTab = SpotifyPage::NowPlaying;
 String openSpotifyLink;
-uint32_t volumeOpenUntil = 0;
+Countdown volumeOpenFor;
 int scrubPosition = -1;
 M5Canvas canvas(&M5.Display);
 String searchText, searchDraft;
@@ -193,7 +196,7 @@ void drawHome(const Player* local, bool preview) {
   const Player* playback = playbackOf(local);
   const Player* volumePlayer = local && (local->controls & (Volume | Mute)) ? local : playback;
   if (volumePlayer && !(volumePlayer->controls & (Volume | Mute))) volumePlayer = nullptr;
-  const bool volumeOpen = !preview && volumePlayer && int32_t(volumeOpenUntil - millis()) > 0;
+  const bool volumeOpen = !preview && volumePlayer && volumeOpenFor.left(millis());
   if (local) full(*local, *playback, preview);
   else empty();
   topBar(local, volumePlayer, volumeOpen);
@@ -316,7 +319,7 @@ void changeDevice(int direction) {
   if (devices.size() < 2 || !connected()) return;
   const size_t count = devices.size();
   focus = devices[(selected + count + direction) % count]->id;
-  volumeOpenUntil = 0;
+  volumeOpenFor.stop();
   render();
 }
 
@@ -335,7 +338,8 @@ void tap(int x, int y) {
       const auto action = hit.local;
       const int index = hit.value;
       if (action == Local::VolumeToggle) {
-        volumeOpenUntil = int32_t(volumeOpenUntil - millis()) > 0 ? 0 : millis() + VolumeOpenMs;
+        if (volumeOpenFor.left(millis())) volumeOpenFor.stop();
+        else volumeOpenFor.start(millis(), VolumeOpenMs);
       } else if (settingsLocal(action)) {
         settingsAction(action, index, x);
       } else if ((action == Local::SearchOpen && !spotifyPending) || action == Local::SearchBack ||
@@ -372,7 +376,7 @@ void tap(int x, int y) {
       render();
     } else if (hit.player->kind == "spotify" ? controlOnline(*hit.player) : connected()) {
       // Each volume or mute tap keeps the controls open a little longer.
-      if (hit.control == Volume || hit.control == Mute) volumeOpenUntil = millis() + VolumeOpenMs;
+      if (hit.control == Volume || hit.control == Mute) volumeOpenFor.start(millis(), VolumeOpenMs);
       if (sendControl(*hit.player, hit.control, hit.value)) render();
     }
   }
@@ -419,7 +423,7 @@ void finishSettling() {
   settleStarted = 0;
   if (settleTo) {
     focus = neighborId;
-    volumeOpenUntil = 0;
+    volumeOpenFor.stop();
   }
   swipeOffset = 0;
   render();
@@ -585,6 +589,8 @@ void startDeck() {
   startVoice();
   startUpdater();
   render();
+  // Restarts the CoreS3 if the display loop ever freezes for 5 seconds.
+  enableLoopWDT();
   Serial.println("MEDIADECK 320x240");
 }
 
@@ -597,6 +603,7 @@ void updateDeck() {
 #endif
   M5.update();
   pollSerial();
+  if (workerStalled()) ESP.restart();
   updateKeepHealthy();
   const auto detail = M5.Touch.getDetail();
   Touch touch{detail.isPressed(), detail.wasPressed(), detail.wasReleased(), detail.x, detail.y, detail.base_x, detail.base_y};
@@ -610,6 +617,7 @@ void updateDeck() {
   handleTouch(touch);
   settle();
   bool changed = takeNewPicture();
+  if (takeNewArtwork()) changed = true;
   if (const auto currentVoice = voiceStatus(); currentVoice != lastVoiceStatus) {
     lastVoiceStatus = currentVoice;
     changed = searchShowing();
@@ -686,11 +694,28 @@ void sendDisplayStatus() {
                 devices.empty() ? "" : devices[selected]->id.c_str());
 }
 
+// Why the CoreS3 last started. "watchdog" and "crash" point to a problem.
+const char* resetReason() {
+  switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: return "power";
+    case ESP_RST_SW: return "restart";
+    case ESP_RST_PANIC: return "crash";
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT: return "watchdog";
+    case ESP_RST_BROWNOUT: return "brownout";
+    case ESP_RST_USB: return "usb";
+    default: return "other";
+  }
+}
+
 void sendDisplayState() {
   JsonDocument data;
   data["connected"] = connected();
   data["brightness"] = brightness;
   data["standby"] = displayAsleep;
+  data["uptime_s"] = uint32_t(esp_timer_get_time() / 1000000);
+  data["reset"] = resetReason();
   auto heap = data["heap"].to<JsonObject>();
   heap["internal_free"] = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   heap["internal_block"] = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);

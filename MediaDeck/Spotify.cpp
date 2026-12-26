@@ -1,4 +1,6 @@
 #include "Spotify.h"
+#include "Countdown.h"
+#include "Pulse.h"
 #include "SpotifyParse.h"
 #include "Lan.h"
 #include "LocalArt.h"
@@ -8,7 +10,6 @@
 #include <WiFi.h>
 #include <algorithm>
 #include <atomic>
-#include <time.h>
 
 namespace {
 constexpr int ItemsPerPage = 4;
@@ -19,7 +20,7 @@ enum class RequestKind { Open, Close, PlayItem, SelectDevice, Control, ToggleTra
 enum class ApiGroup { PlaybackState, PlaybackControl, Devices, Playlists, Library, Search, Count };
 
 struct Backoff {
-  uint32_t until = 0;
+  Countdown wait;
   SpotifyStatus status = SpotifyStatus::RateLimited;
   int http = 429;
 };
@@ -141,7 +142,7 @@ class Spotify {
   bool failToken(int status, SpotifyStatus failure);
   uint32_t pollDelay() const;
   void setLimit(const String& body, int retry, Backoff& backoff);
-  bool applyBackoff(const Backoff& backoff);
+  bool applyBackoff(Backoff& backoff);
   int api(const char* method, const String& path, const String& payload, JsonDocument& out);
   int request(const char* method, const String& path, const String& payload, JsonDocument& out);
   static SpotifyFailure failureFor(SpotifyStatus status);
@@ -163,16 +164,17 @@ void Spotify::setLimit(const String& body, int retry, Backoff& backoff) {
   const char* reason = data["error"]["reason"] | "";
   const bool quota = !strcmp(reason, "QUOTA_EXCEEDED");
   if (retry <= 0) retry = quota ? 300 : 30;
-  backoff.until = millis() + std::clamp(retry, 1, 86400) * 1000;
+  backoff.wait.start(millis(), std::clamp(retry, 1, 86400) * 1000);
   backoff.status = quota ? SpotifyStatus::QuotaExceeded : SpotifyStatus::RateLimited;
   backoff.http = 429;
   applyBackoff(backoff);
 }
 
-bool Spotify::applyBackoff(const Backoff& backoff) {
-  if (!backoff.until || int32_t(backoff.until - millis()) <= 0) return false;
+bool Spotify::applyBackoff(Backoff& backoff) {
+  const uint32_t now = millis(), left = backoff.wait.left(now);
+  if (!left) return false;
   view.status = backoff.status;
-  view.retryAt = backoff.until;
+  view.retryAt = now + left;
   view.httpStatus = backoff.http;
   return true;
 }
@@ -181,7 +183,7 @@ bool Spotify::failToken(int status, SpotifyStatus failure) {
   // Back off 15 s, doubling up to 8 minutes, so a dead network or account never spins.
   const uint32_t wait = std::min(15000u << std::min(authFailures, 5u), 480000u);
   ++authFailures;
-  authBackoff.until = millis() + wait;
+  authBackoff.wait.start(millis(), wait);
   authBackoff.status = failure;
   authBackoff.http = status;
   applyBackoff(authBackoff);
@@ -196,7 +198,7 @@ bool Spotify::token() {
     return false;
   }
   if (applyBackoff(authBackoff)) return false;
-  if (!time(nullptr) || time(nullptr) < 1700000000) {
+  if (!tlsReady()) {
     view.status = SpotifyStatus::Loading;
     return false;
   }
@@ -291,7 +293,7 @@ int Spotify::request(const char* method, const String& path, const String& paylo
   } else if (status == 429) {
     setLimit(body, retry, backoff);
   } else if (status >= 500 && retry > 0) {
-    backoff.until = millis() + std::clamp(retry, 1, 3600) * 1000;
+    backoff.wait.start(millis(), std::clamp(retry, 1, 3600) * 1000);
     backoff.status = SpotifyStatus::Offline;
     backoff.http = status;
     applyBackoff(backoff);
@@ -602,6 +604,7 @@ void Spotify::loop() {
   bool wasWatchingOutputs = false;
   bool wasSleeping = false;
   for (;;) {
+    pulse(Worker::Spotify);
     Request* raw;
     if (unsavedRefresh && int32_t(millis() - nextSave) >= 0) {
       unsavedRefresh = !writeAccount(account);

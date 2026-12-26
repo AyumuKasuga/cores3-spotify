@@ -3,9 +3,11 @@
 #include <HTTPClient.h>
 #include <NetworkClient.h>
 #include <NetworkClientSecure.h>
+#include <esp_crt_bundle.h>
 #include <esp_heap_caps.h>
 #include <mbedtls/platform.h>
 #include <new>
+#include <time.h>
 
 extern const uint8_t rootca_crt_bundle_start[] asm("_binary_x509_crt_bundle_start");
 extern const uint8_t rootca_crt_bundle_end[] asm("_binary_x509_crt_bundle_end");
@@ -40,6 +42,14 @@ void* tlsAlloc(size_t count, size_t size) {
 
 }
 
+bool tlsReady() {
+#ifdef CONFIG_MBEDTLS_HAVE_TIME_DATE
+  return time(nullptr) >= 1700000000;
+#else
+  return true;
+#endif
+}
+
 void startTlsMemory() { mbedtls_platform_set_calloc_free(tlsAlloc, heap_caps_free); }
 
 bool localUrl(const String& url, const IPAddress& address) {
@@ -56,20 +66,13 @@ bool localUrl(const String& url, const IPAddress& address) {
 
 bool httpRead(const String& url, const String& body, const String& action, Stream& sink,
               size_t maximum, int timeout, int* status) {
-  if (!url.startsWith("http://") && !url.startsWith("https://")) return false;
+  if (!url.startsWith("http://")) return false;
   NetworkClient tcp;
-  NetworkClientSecure tls;
-  NetworkClient* client = &tcp;
-  if (url.startsWith("https://")) {
-    tls.setCACertBundle(rootca_crt_bundle_start, rootca_crt_bundle_end - rootca_crt_bundle_start);
-    tls.setHandshakeTimeout(3);
-    client = &tls;
-  }
   HTTPClient http;
   http.setConnectTimeout(timeout);
   http.setTimeout(timeout);
   http.setReuse(false);
-  if (!http.begin(*client, url)) return false;
+  if (!http.begin(tcp, url)) return false;
   int code;
   if (action.isEmpty()) code = http.GET();
   else {
@@ -92,17 +95,33 @@ bool httpText(const String& url, const String& body, const String& action, Strin
 }
 
 namespace {
-// One keep-alive TLS connection for the Spotify task. Only that task calls httpsText.
-struct SpotifyLink {
-  NetworkClientSecure tls;
+class TlsClient : public NetworkClientSecure {
+ public:
+  // stop() clears the TLS context, including this, so call it for every new connection.
+  void trustBundle() { setCACertBundle(rootca_crt_bundle_start, rootca_crt_bundle_end - rootca_crt_bundle_start); }
+  // Also asks the server for its RSA certificate, which is checked just as strictly. The CoreS3 verifies
+  // RSA in hardware, while the elliptic-curve chain of Spotify's image servers takes it 2 seconds.
+  void askForRsa() {
+    sslclient->bundle_attach_cb = [](void* config) {
+      static constexpr int suites[] = {MBEDTLS_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+                                       MBEDTLS_TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384, 0};
+      mbedtls_ssl_conf_ciphersuites(static_cast<mbedtls_ssl_config*>(config), suites);
+      return esp_crt_bundle_attach(config);
+    };
+  }
+};
+
+// A TLS connection that stays open between requests. Each one belongs to a single task.
+struct KeptLink {
+  TlsClient tls;
   HTTPClient http;
   String origin;
   uint32_t used = 0;
-  SpotifyLink() {
+  KeptLink(int connectTimeout, int timeout) {
     tls.setHandshakeTimeout(3);
     http.setReuse(true);
-    http.setConnectTimeout(1600);
-    http.setTimeout(3000);
+    http.setConnectTimeout(connectTimeout);
+    http.setTimeout(timeout);
   }
   void close() {
     http.end();
@@ -110,7 +129,8 @@ struct SpotifyLink {
     origin = "";
   }
 };
-SpotifyLink* spotifyLink = nullptr;
+KeptLink* spotifyLink = nullptr;  // Only the Spotify task calls httpsText.
+KeptLink* artLink = nullptr;
 
 class Discard : public Stream {
  public:
@@ -129,7 +149,7 @@ int httpsText(const String& url, const char* method, const String& body, const S
   retryAfter = 0;
   // OAuth credentials must only be sent to these two verified HTTPS origins.
   if (!url.startsWith("https://api.spotify.com/") && !url.startsWith("https://accounts.spotify.com/")) return 0;
-  if (!spotifyLink) spotifyLink = new (std::nothrow) SpotifyLink();
+  if (!spotifyLink) spotifyLink = new (std::nothrow) KeptLink(1600, 3000);
   if (!spotifyLink) return 0;
   auto& link = *spotifyLink;
   const String origin = httpOrigin(url);
@@ -141,8 +161,7 @@ int httpsText(const String& url, const char* method, const String& body, const S
   const bool idempotent = strcmp(method, "POST") != 0;
   for (int attempt = 0; attempt < 2; ++attempt) {
     const bool reused = link.tls.connected();
-    // stop() clears the TLS context, including the CA bundle hook, so attach it for every new connection.
-    if (!reused) link.tls.setCACertBundle(rootca_crt_bundle_start, rootca_crt_bundle_end - rootca_crt_bundle_start);
+    if (!reused) link.tls.trustBundle();
     if (!link.http.begin(link.tls, url)) {
       link.close();
       return 0;
@@ -194,6 +213,50 @@ int httpsText(const String& url, const char* method, const String& body, const S
 
 void httpsRelease(uint32_t idle) {
   if (spotifyLink && !spotifyLink->origin.isEmpty() && millis() - spotifyLink->used >= idle) spotifyLink->close();
+}
+
+bool artRead(const String& url, Stream& sink, size_t maximum) {
+  constexpr int Timeout = 2200;
+  if (!url.startsWith("https://")) return httpRead(url, "", "", sink, maximum, Timeout);
+  if (!artLink) artLink = new (std::nothrow) KeptLink(Timeout, Timeout);
+  if (!artLink) return false;
+  auto& link = *artLink;
+  const String origin = httpOrigin(url);
+  if (origin != link.origin) {
+    link.close();
+    link.origin = origin;
+  }
+  bool rsa = true;
+  // At most a dropped keep-alive connection, a server without an RSA certificate, and the real try.
+  for (int attempt = 0; attempt < 3; ++attempt) {
+    const bool reused = link.tls.connected();
+    if (!reused) {
+      link.tls.trustBundle();
+      if (rsa) link.tls.askForRsa();
+    }
+    if (!link.http.begin(link.tls, url)) break;
+    const int code = link.http.GET();
+    if (code < 0) {
+      link.close();
+      link.origin = origin;
+      if (reused) continue;
+      if (!rsa || code != HTTPC_ERROR_CONNECTION_REFUSED) return false;
+      rsa = false;
+      continue;
+    }
+    const bool complete = code == HTTP_CODE_OK && link.http.getSize() <= int(maximum) &&
+                          link.http.writeToStream(&sink) >= 0;
+    if (!complete) break;
+    link.http.end();
+    return true;
+  }
+  // Unread bytes would corrupt the next image on this connection.
+  link.close();
+  return false;
+}
+
+void artRelease() {
+  if (artLink && !artLink->origin.isEmpty()) artLink->close();
 }
 
 int httpsTranscribe(uint8_t* body, size_t size, const String& contentType, const String& key, String& response,

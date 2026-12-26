@@ -65,7 +65,7 @@ The top bar shows Wi-Fi signal bars on the left, like a phone's signal indicator
 Tap the gear on the main screen to open **Settings**:
 
 - **Brightness:** drag the slider for a live preview, or use **Dim**, **Default**, or **Max**.
-- **Wi-Fi:** shows the connected network and up to 5 saved networks. Tap **Add** to scan and join another network, or **Forget** twice to remove one. When the current network disappears, the CoreS3 joins the strongest saved network in range.
+- **Wi-Fi:** shows the connected network and up to 5 saved networks. Tap **Add** to scan and join another network, or **Forget** twice to remove one. At startup the CoreS3 first tries the network it used last. When that network is missing, or the current one disappears, it joins the strongest saved network in range.
 - **Screen standby:** how long the screen stays on without playback or touch: 15 or 30 minutes, 1 or 2 hours, or never.
 - **Sounds:** the level of the [chimes](#chimes): **Off**, **Soft**, **Gentle** (default, 28%), or **Clear**. Tapping a level plays a sample.
 - **Accounts:** whether Spotify is linked, the default Spotify output, and the Groq voice key. **Unlink** (Spotify) and **Forget key** (Groq) ask for a second tap. Unlinking restarts the CoreS3.

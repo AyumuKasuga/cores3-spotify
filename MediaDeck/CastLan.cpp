@@ -273,6 +273,8 @@ bool CastLan::command(Control action, int value) {
   String target = transport;
   const char* channel = MediaNs;
   if (action == Volume || action == Mute) {
+    // Receivers don't answer a request that changes nothing, such as more volume at 100%.
+    if (action == Volume ? media.player.volume == value : media.player.muted == (value != 0)) return true;
     target = Platform;
     channel = ReceiverNs;
     data["type"] = "SET_VOLUME";

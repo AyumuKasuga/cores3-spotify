@@ -1,5 +1,6 @@
 #include "CastLan.h"
 #include "LocalArt.h"
+#include "Pulse.h"
 #include "Upnp.h"
 #include "Spotify.h"
 #include "Voice.h"
@@ -13,6 +14,7 @@
 #include <atomic>
 #include <algorithm>
 #include <map>
+#include <mdns.h>
 
 namespace {
 constexpr size_t MaxDevices = 12;
@@ -74,6 +76,11 @@ bool saveNetworks(const std::vector<WifiNetwork>& list) {
   if (preferences.putString("networks", payload) != payload.length()) return false;
   if (preferences.isKey("config")) preferences.remove("config");
   return true;
+}
+
+// The network that worked last, which startup tries before looking around.
+void saveLastNetwork(const String& ssid) {
+  if (!ssid.isEmpty() && preferences.getString("last") != ssid) preferences.putString("last", ssid);
 }
 
 bool configure(const String& input) {
@@ -201,66 +208,89 @@ void search(WiFiUDP& udp, const String& service) {
   udp.endPacket();
 }
 
-void discoverUpnp() {
-  WiFiUDP udp;
-  if (udp.begin(0)) {
-    search(udp, Renderer);
-    const uint32_t start = millis();
-    while (millis() - start < 2300 && WiFi.status() == WL_CONNECTED) {
-      const int total = udp.parsePacket();
-      if (total <= 0) { delay(25); continue; }
-      char bytes[1600];
-      const int count = udp.read(bytes, sizeof(bytes) - 1);
-      if (count <= 0) continue;
-      bytes[count] = 0;
-      const String packet = bytes;
-      const String service = header(packet, "ST");
-      const String url = header(packet, "LOCATION");
-      const auto address = udp.remoteIP();
-      if (!localUrl(url, address)) continue;
-      if (service.startsWith(Renderer)) found({Protocol::Upnp, address, 0, "", url});
-    }
-    udp.stop();
+void upnpFound(WiFiUDP& udp) {
+  char bytes[1600];
+  const int count = udp.read(bytes, sizeof(bytes) - 1);
+  if (count <= 0) return;
+  bytes[count] = 0;
+  const String packet = bytes;
+  const String service = header(packet, "ST");
+  const String url = header(packet, "LOCATION");
+  const auto address = udp.remoteIP();
+  if (localUrl(url, address) && service.startsWith(Renderer)) found({Protocol::Upnp, address, 0, "", url});
+}
+
+String castText(const mdns_result_t& result, const char* key) {
+  for (size_t i = 0; i < result.txt_count; ++i) {
+    if (!strcmp(result.txt[i].key, key)) return String(result.txt[i].value);
+  }
+  return "";
+}
+
+void castFound(const mdns_result_t& result) {
+  const mdns_ip_addr_t* entry = result.addr;
+  while (entry && entry->addr.type != ESP_IPADDR_TYPE_V4) entry = entry->next;
+  if (!entry || !entry->addr.u_addr.ip4.addr || !result.port) return;
+  const IPAddress address(entry->addr.u_addr.ip4.addr);
+  String name = castText(result, "fn");
+  if (name.isEmpty()) name = result.instance_name;
+  String model = castText(result, "md");
+  model.toLowerCase();
+  String deviceName = name;
+  deviceName.toLowerCase();
+  found({Protocol::Cast, address, result.port, name, ""});
+  if (model.indexOf("authentics") >= 0 || deviceName.indexOf("authentics") >= 0) {
+    found({Protocol::Upnp, address, 0, name, "http://" + address.toString() + ":49152/description.xml"});
   }
 }
 
-void discoverCast() {
-  const int count = MDNS.queryService("googlecast", "tcp");
-  for (int i = 0; i < count; ++i) {
-    const IPAddress address = MDNS.address(i);
-    const uint16_t port = MDNS.port(i);
-    if (!address || !port) continue;
-    String name = MDNS.txt(i, "fn");
-    if (name.isEmpty()) name = MDNS.instanceName(i);
-    String model = MDNS.txt(i, "md");
-    model.toLowerCase();
-    String deviceName = name;
-    deviceName.toLowerCase();
-    found({Protocol::Cast, address, port, name, ""});
-    if (model.indexOf("authentics") >= 0 || deviceName.indexOf("authentics") >= 0) {
-      found({Protocol::Upnp, address, 0, name, "http://" + address.toString() + ":49152/description.xml"});
+// Looks for UPnP and Cast receivers at the same time. UPnP receivers count as soon as they answer; the
+// Cast answers arrive together when the query ends.
+void discover(bool cast, uint32_t duration) {
+  mdns_search_once_t* query = !cast ? nullptr :
+      mdns_query_async_new(nullptr, "_googlecast", "_tcp", MDNS_TYPE_PTR, duration, 20, nullptr);
+  WiFiUDP udp;
+  const bool listening = udp.begin(0);
+  if (listening) search(udp, Renderer);
+  const uint32_t started = millis();
+  // An mDNS query can only be freed once it has ended, even if Wi-Fi is gone by then.
+  while (query || (millis() - started < duration && WiFi.status() == WL_CONNECTED)) {
+    mdns_result_t* results = nullptr;
+    if (query && mdns_query_async_get_results(query, 0, &results, nullptr)) {
+      for (const mdns_result_t* result = results; result; result = result->next) castFound(*result);
+      mdns_query_results_free(results);
+      mdns_query_async_delete(query);
+      query = nullptr;
     }
+    if (listening && udp.parsePacket() > 0) upnpFound(udp);
+    else delay(25);
   }
+  udp.stop();
 }
 
 void discoveryTask(void*) {
   IPAddress mdnsAddress;
+  // The first look after joining Wi-Fi is short, so that Cast receivers show up sooner. The full one
+  // follows at once and finds slower receivers.
+  bool quick = true;
   for (;;) {
+    pulse(Worker::Discovery);
     if (WiFi.status() == WL_CONNECTED) {
       const auto address = WiFi.localIP();
       if (address != mdnsAddress) {
         if (mdnsAddress) MDNS.end();
         mdnsAddress = MDNS.begin("cores3-mediadeck") ? address : IPAddress();
       }
-      discoverUpnp();
-      if (mdnsAddress && WiFi.status() == WL_CONNECTED) discoverCast();
-      for (int i = 0; i < 15 && WiFi.status() == WL_CONNECTED; ++i) delay(500);
+      discover(bool(mdnsAddress), quick ? 1000 : 3000);
+      for (int i = 0; !quick && i < 20 && WiFi.status() == WL_CONNECTED; ++i) delay(500);
+      quick = false;
     } else {
       if (mdnsAddress) {
         MDNS.end();
         mdnsAddress = IPAddress();
       }
-      delay(500);
+      quick = true;
+      delay(100);
     }
   }
 }
@@ -363,7 +393,11 @@ void networkTask(void*) {
   std::vector<size_t> candidates;
   size_t candidate = 0;
   bool attempting = false, rejoinNow = false;
+  // Scanning before the first join would take about 3 seconds.
+  const String last = preferences.getString("last");
+  bool resuming = !last.isEmpty();
   for (;;) {
+    pulse(Worker::Network);
     WifiRequest* raw;
     if (xQueueReceive(wifiRequests, &raw, 0) == pdPASS) {
       std::unique_ptr<WifiRequest> request(raw);
@@ -372,11 +406,14 @@ void networkTask(void*) {
       } else if (request->kind == WifiRequestKind::Join) {
         // After a failed join, go straight back to the saved networks.
         rejoinNow = !joinRequested(*request);
-        attempting = false;
+        attempting = resuming = false;
         nextScan = 0;
       } else if (forgetWifi(networks, request->ssid)) {
         saveNetworks(networks);
         publishSaved();
+        // The list that these point into has changed.
+        candidates.clear();
+        resuming = false;
         if (WiFi.SSID() == request->ssid) WiFi.disconnect(false, false);
       }
     }
@@ -399,16 +436,34 @@ void networkTask(void*) {
       while (xQueueReceive(sightings, &stale, 0) == pdPASS) delete stale;
       online = rejoinNow = false;
       const uint32_t now = millis();
-      if (networks.empty() || (attempting && now - attemptAt < 15000) ||
+      // A network that isn't around needn't take the whole attempt.
+      const bool missing = !candidates.empty() && joinFailure() == WifiJoin::NotFound;
+      if (networks.empty() || (attempting && !missing && now - attemptAt < 15000) ||
           (!attempting && nextScan && int32_t(now - nextScan) < 0)) continue;
+      if (!attempting && resuming) {
+        const auto known = std::find_if(networks.begin(), networks.end(),
+                                        [&](const WifiNetwork& network) { return network.ssid == last; });
+        if (known != networks.end()) {
+          candidates = {size_t(known - networks.begin())};
+          candidate = 0;
+          startJoin(*known);
+          attempting = true;
+          attemptAt = millis();
+          continue;
+        }
+        resuming = false;
+      }
       // Try saved networks in turn, strongest first, then rescan after a short pause.
       if (!attempting || candidate + 1 >= candidates.size()) {
         if (attempting) {
           attempting = false;
           candidates.clear();
-          nextScan = now + 10000;
+          nextScan = resuming ? 0 : now + 10000;
+          resuming = false;
           continue;
         }
+        // The driver refuses to scan while it is still trying to join.
+        WiFi.disconnect(false, false);
         candidates = wifiCandidates(networks, scanNetworks());
         candidate = 0;
       } else {
@@ -421,8 +476,9 @@ void networkTask(void*) {
     }
     if (!online) {
       online = true;
-      attempting = false;
+      attempting = resuming = false;
       nextScan = 0;
+      saveLastNetwork(WiFi.SSID());
       configTime(0, 0, "time.cloudflare.com", "pool.ntp.org");
       updateShared([](WifiState& state) {
         state.ssid = WiFi.SSID();

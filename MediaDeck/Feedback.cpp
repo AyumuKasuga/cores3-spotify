@@ -9,7 +9,8 @@ namespace ui {
 namespace {
 struct Toast {
   String text;
-  uint32_t color = Gold, until = 0;
+  uint32_t color = Gold;
+  Countdown showing;
 } toast;
 
 struct Expectation {
@@ -136,11 +137,11 @@ void expect(const Player& player, Control control, int value) {
 void showToast(const String& message, uint32_t color, uint32_t duration) {
   toast.text = message;
   toast.color = color;
-  toast.until = millis() + duration;
+  toast.showing.start(millis(), duration);
 }
 
 bool drawToast(int middleY) {
-  if (toast.text.isEmpty() || int32_t(toast.until - millis()) <= 0) return false;
+  if (!toast.showing.left(millis())) return false;
   // As wide as the page, so that it covers whole lines instead of cutting through them.
   shape(Margin, middleY - 14, 296, 28, 14, Line);
   center(toast.text, 160, middle(Caption, middleY), Caption, toast.color, 272);

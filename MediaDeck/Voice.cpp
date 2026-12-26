@@ -1,4 +1,5 @@
 #include "Voice.h"
+#include "Countdown.h"
 #include "Lan.h"
 
 #include <ArduinoJson.h>
@@ -29,7 +30,8 @@ enum class Capture { Record, Send, Cancel };
 std::atomic<Capture> action{Capture::Record};
 std::atomic<VoiceStatus> status{VoiceStatus::Idle};
 std::atomic<uint32_t> started{0};
-std::atomic<uint32_t> limitedUntil{0};
+// Set by the task before it reports Limited, and read by the display only while the task rests.
+Countdown limited;
 // A 50 ms window counts as speech above this RMS level. Whisper invents text for silence.
 constexpr int SpeechRms = 180;
 constexpr int SpeechWindows = 2;
@@ -127,7 +129,7 @@ VoiceStatus runVoice() {
   }
   if (code == 401 || code == 403) return VoiceStatus::Rejected;
   if (code == 429) {
-    limitedUntil.store(millis() + std::clamp(retryAfter > 0 ? retryAfter : 30, 1, 3600) * 1000);
+    limited.start(millis(), std::clamp(retryAfter > 0 ? retryAfter : 30, 1, 3600) * 1000);
     return VoiceStatus::Limited;
   }
   if (code <= 0) return VoiceStatus::Offline;
@@ -167,7 +169,7 @@ VoiceStatus voiceStatus() { return status.load(); }
 uint32_t voiceStarted() { return started.load(); }
 bool voiceRecord() {
   if (!worker || status.load() == VoiceStatus::Recording || status.load() == VoiceStatus::Sending) return false;
-  if (const uint32_t until = limitedUntil.load(); until && int32_t(until - millis()) > 0) {
+  if (limited.left(millis())) {
     status.store(VoiceStatus::Limited);
     return false;
   }

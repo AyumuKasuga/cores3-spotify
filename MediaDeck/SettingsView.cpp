@@ -31,7 +31,7 @@ bool voiceKey = false;
 // A destructive button asks for a second tap within a few seconds.
 Local confirming = Local::None;
 int confirmingIndex = -1;
-uint32_t confirmUntil = 0;
+Countdown confirmFor;
 // Wi-Fi setup.
 int scanOffset = 0;
 WifiSighting chosen;
@@ -54,18 +54,18 @@ void refreshAccounts() {
 }
 
 bool confirmed(Local action, int index) {
-  if (confirming == action && confirmingIndex == index && int32_t(confirmUntil - millis()) > 0) {
+  if (confirming == action && confirmingIndex == index && confirmFor.left(millis())) {
     confirming = Local::None;
     return true;
   }
   confirming = action;
   confirmingIndex = index;
-  confirmUntil = millis() + ConfirmMs;
+  confirmFor.start(millis(), ConfirmMs);
   return false;
 }
 
 bool confirmPending(Local action, int index = 0) {
-  return confirming == action && confirmingIndex == index && int32_t(confirmUntil - millis()) > 0;
+  return confirming == action && confirmingIndex == index && confirmFor.left(millis());
 }
 
 SettingsScreen parent() {

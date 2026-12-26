@@ -28,6 +28,9 @@ void startPictures();
 // The finished picture, or nullptr while it is being prepared or if it can't be decoded. Call it on
 // every redraw.
 std::shared_ptr<const Picture> pictureFor(const std::shared_ptr<const Artwork>& art, PictureKind kind);
+// The same for what a player shows. It uses a new download at once, before the player's next update
+// brings it along.
+std::shared_ptr<const Picture> pictureFor(const Player& player, PictureKind kind);
 // Shown without artwork and while it loads. nullptr if there was no memory for it.
 const Picture* plainBackdrop();
 // True once after a picture finishes, so the display can redraw.

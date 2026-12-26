@@ -123,7 +123,7 @@ void spotifyView(const Player* renderer) {
     return;
   }
   constexpr int coverY = 50, coverSize = 96, textX = Margin + coverSize + 14, textWidth = W - Margin - textX;
-  if (const auto cover = pictureFor(player.art, PictureKind::Cover)) {
+  if (const auto cover = pictureFor(player, PictureKind::Cover)) {
     cover->draw(Margin, coverY, 8);
   } else {
     shape(Margin, coverY, coverSize, coverSize, 8, Panel);

@@ -38,7 +38,7 @@ void drawPlain() {
 }
 
 void drawBackdrop(const Player& player, bool preview) {
-  const auto image = pictureFor(player.art, PictureKind::Backdrop);
+  const auto image = pictureFor(player, PictureKind::Backdrop);
   int alpha = 255;
   if (preview) {
     previewed = image.get();

@@ -2,6 +2,7 @@
 
 // Shared state and drawing helpers for the display. Each screen lives in its own *View.cpp file;
 // Display.cpp owns rendering order, touch routing, and standby.
+#include "Countdown.h"
 #include "Deck.h"
 #include "Paint.h"
 #include "PlaybackStandby.h"
@@ -66,7 +67,7 @@ extern bool pending, spotifyPending, spotifyStarting;
 extern bool showingSpotify, showingSettings;
 extern SpotifyPage spotifyTab;
 extern String openSpotifyLink;
-extern uint32_t volumeOpenUntil;
+extern Countdown volumeOpenFor;
 // The position under a finger on the progress bar in seconds, or -1.
 extern int scrubPosition;
 

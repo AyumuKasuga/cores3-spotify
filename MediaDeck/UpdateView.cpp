@@ -4,7 +4,7 @@
 
 namespace ui {
 namespace {
-uint32_t installConfirmUntil = 0;
+Countdown installConfirm;
 
 void updateButton(const char* name, Local action, bool primary = false) {
   button(26, 184, 268, 40, name, primary ? Ice : Button, primary ? Base : White, action);
@@ -12,7 +12,7 @@ void updateButton(const char* name, Local action, bool primary = false) {
 }  // namespace
 
 void updateOpened() {
-  installConfirmUntil = 0;
+  installConfirm.stop();
   const auto phase = updateStatus().phase;
   if (phase == UpdatePhase::Idle || phase == UpdatePhase::Failed) updateCheck();
 }
@@ -40,7 +40,7 @@ void updatePanel() {
       break;
     case UpdatePhase::Available: {
       line(status.latest + " is available", White);
-      const bool asking = int32_t(installConfirmUntil - millis()) > 0;
+      const bool asking = installConfirm.left(millis());
       updateButton(asking ? "Tap again to install" : "Install update", Local::UpdateInstall, true);
       break;
     }
@@ -65,11 +65,11 @@ void updateAction(Local action) {
     updateCheck();
   } else if (action == Local::UpdateInstall) {
     // Installing restarts the CoreS3, so it takes a second tap.
-    if (updateStatus().phase == UpdatePhase::Failed || int32_t(installConfirmUntil - millis()) > 0) {
-      installConfirmUntil = 0;
+    if (updateStatus().phase == UpdatePhase::Failed || installConfirm.left(millis())) {
+      installConfirm.stop();
       updateInstall();
     } else {
-      installConfirmUntil = millis() + 4000;
+      installConfirm.start(millis(), 4000);
     }
   }
 }

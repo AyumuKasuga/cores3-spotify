@@ -1,12 +1,14 @@
 #include "LocalArt.h"
 #include "Lan.h"
 
+#include <atomic>
 #include <esp_heap_caps.h>
-#include <time.h>
 
 namespace {
 constexpr size_t MaxArt = 256 * 1024;
 constexpr uint32_t RetryDelay = 12000;
+// Covers often come in groups, so the connection stays open briefly.
+constexpr uint32_t KeepOpenMs = 8000;
 
 struct Entry {
   String url;
@@ -19,6 +21,7 @@ struct Entry {
 Entry cache[12];
 QueueHandle_t requests;
 SemaphoreHandle_t cacheLock;
+std::atomic<bool> arrived{false};
 
 class ArtBuffer : public Stream {
  public:
@@ -82,20 +85,24 @@ bool geometry(Artwork& image) {
 std::shared_ptr<Artwork> downloadArtwork(const String& url) {
   auto image = std::make_shared<Artwork>();
   ArtBuffer buffer(*image);
-  if (!httpRead(url, "", "", buffer, MaxArt, 2200) || !geometry(*image)) return {};
+  if (!artRead(url, buffer, MaxArt) || !geometry(*image)) return {};
   return image;
 }
 
 void artworkTask(void*) {
   for (;;) {
     Entry* entry;
-    if (xQueueReceive(requests, &entry, portMAX_DELAY) != pdPASS) continue;
+    if (xQueueReceive(requests, &entry, pdMS_TO_TICKS(KeepOpenMs)) != pdPASS) {
+      artRelease();
+      if (xQueueReceive(requests, &entry, portMAX_DELAY) != pdPASS) continue;
+    }
     // The slot and its URL stay in place until the download completes.
     auto image = downloadArtwork(entry->url);
     xSemaphoreTake(cacheLock, portMAX_DELAY);
     entry->image = std::move(image);
     entry->failed = entry->image ? 0 : millis();
     entry->pending = false;
+    if (entry->image) arrived.store(true);
     xSemaphoreGive(cacheLock);
   }
 }
@@ -114,7 +121,7 @@ void startArtwork() {
 std::shared_ptr<const Artwork> artworkFor(const String& url) {
   if (!requests || url.length() > 900 ||
       (!url.startsWith("https://") && !url.startsWith("http://"))) return {};
-  if (url.startsWith("https://") && time(nullptr) < 1700000000) return {};
+  if (url.startsWith("https://") && !tlsReady()) return {};
   xSemaphoreTake(cacheLock, portMAX_DELAY);
   const uint32_t now = millis();
   Entry* entry = nullptr;
@@ -143,3 +150,5 @@ std::shared_ptr<const Artwork> artworkFor(const String& url) {
   xSemaphoreGive(cacheLock);
   return image;
 }
+
+bool takeNewArtwork() { return arrived.exchange(false); }
