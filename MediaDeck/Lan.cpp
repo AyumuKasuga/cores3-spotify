@@ -181,7 +181,9 @@ int httpsText(const String& url, const char* method, const String& body, const S
     const int size = link.http.getSize();
     bool complete;
     if (size > int(limit)) complete = false;
-    else if (size == 0) complete = true;
+    // A 204 has no body and usually no length either. HTTPClient would wait for one until Spotify closes
+    // the connection, which takes minutes.
+    else if (size == 0 || code == HTTP_CODE_NO_CONTENT) complete = true;
     else if (success || code == 400 || code == 401 || code == 403 || code == 429) {
       BoundedString sink(text, limit);
       complete = link.http.writeToStream(&sink) >= 0;
